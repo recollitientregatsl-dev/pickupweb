@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Zona Recepció 909
 // @namespace    recollit-entregat-909
-// @version      1.19
-// @description  v1.19: la veu diu «Gròc» (com el Punteig) perquè la veu castellana no digui «grac». v1.18: després d'entrar a Atlas torna sol al quiosc; avisos d'incidència/derivació just sota el color. v1.17: avís gran si el client ha demanat recollir a l'agència (REA) o ha derivat a ParcelShop; mostra l'última incidència (data, hora i motiu) i la solució posterior, amb avís gran «INTENTAT AVUI» si la incidència és d'avui; la veu ho diu. v1.11: als punts de concentració la veu diu el nom del punt en lloc del color; Celina ja no existeix (Salòria 34 = Groc). v1.7: si l'adreça només porta el número, busca el carrer a la línia del nom/empresa. v1.6: si és a la fulla d'un repartidor, la pantalla es pinta del color de la zona per adreça; la veu diu «FPE vençuda» en lloc de «Fora FPE». v1.5: la veu diu la FPE (FPE vençuda / FPE avui / FPE demà / FPE dia X). v1.4: FPE en gran al costat de la fitxa (es veu de lluny). v1.3: mostra sempre la FPE (data prevista d'entrega) amb avís AVUI / VENÇUDA / futura. Pantalla per al personal de recepció de la nau GLS 909: escaneja o escriu el número d'enviament i et diu de quin color és la zona on l'has de buscar (Vermell, Verd, Groc, Blau, Polígon, Organyà, Cerdanya, La Farga, Agència...), si és a l'estanteria, a la fulla d'un repartidor, al ParcelShop, si encara no ha arribat o si ja està lliurat. Consulta Atlas en directe i fa servir les mateixes zones que el Punteig 909. S'obre NOMÉS amb https://atlas.gls-spain.es/shippingfinder/index?zona909 (adreça pròpia); l'adreça normal de Mil Envíos no es toca mai.
+// @version      1.20
+// @description  v1.20: si el client ha demanat recollir a l'agència, la veu només diu «Rea». v1.19: la veu diu «Gròc» (com el Punteig) perquè la veu castellana no digui «grac». v1.18: després d'entrar a Atlas torna sol al quiosc; avisos d'incidència/derivació just sota el color. v1.17: avís gran si el client ha demanat recollir a l'agència (REA) o ha derivat a ParcelShop; mostra l'última incidència (data, hora i motiu) i la solució posterior, amb avís gran «INTENTAT AVUI» si la incidència és d'avui; la veu ho diu. v1.11: als punts de concentració la veu diu el nom del punt en lloc del color; Celina ja no existeix (Salòria 34 = Groc). v1.7: si l'adreça només porta el número, busca el carrer a la línia del nom/empresa. v1.6: si és a la fulla d'un repartidor, la pantalla es pinta del color de la zona per adreça; la veu diu «FPE vençuda» en lloc de «Fora FPE». v1.5: la veu diu la FPE (FPE vençuda / FPE avui / FPE demà / FPE dia X). v1.4: FPE en gran al costat de la fitxa (es veu de lluny). v1.3: mostra sempre la FPE (data prevista d'entrega) amb avís AVUI / VENÇUDA / futura. Pantalla per al personal de recepció de la nau GLS 909: escaneja o escriu el número d'enviament i et diu de quin color és la zona on l'has de buscar (Vermell, Verd, Groc, Blau, Polígon, Organyà, Cerdanya, La Farga, Agència...), si és a l'estanteria, a la fulla d'un repartidor, al ParcelShop, si encara no ha arribat o si ja està lliurat. Consulta Atlas en directe i fa servir les mateixes zones que el Punteig 909. S'obre NOMÉS amb https://atlas.gls-spain.es/shippingfinder/index?zona909 (adreça pròpia); l'adreça normal de Mil Envíos no es toca mai.
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
 // @run-at       document-start
@@ -319,7 +319,7 @@ return zoneOf;
       ? `<div class="inc req rea"><div class="it">${qui === 'EL CLIENT' ? 'EL CLIENT VE A BUSCAR-LO (REA)' : 'PASSARAN A RECOLLIR A L\'AGÈNCIA (REA)'}</div><div class="is">Sol·licitat ${quan}. No el posis a repartiment.</div></div>`
       : `<div class="inc req ps"><div class="it">${qui === 'EL CLIENT' ? 'EL CLIENT L\'HA DERIVAT A PARCELSHOP' : 'DERIVAT A PARCELSHOP'}</div><div class="im">${esc(q.ps || 'ParcelShop')}</div><div class="is">${quan}</div></div>`;
   }
-  const veuReq = ic => { const q = ic && ic.req; if (!q) return ''; return q.tipus === 'REA' ? (q.client ? 'Client ve a buscar-lo' : 'Recull a agència') : (q.client ? 'Derivat pel client' : ''); };
+  const veuReq = ic => { const q = ic && ic.req; if (!q) return ''; return q.tipus === 'REA' ? 'Rea' : (q.client ? 'Derivat pel client' : ''); };
   function blocInc(ic) {
     if (!ic) return '';
     const { inc, sol, rep } = ic;
@@ -542,7 +542,7 @@ return zoneOf;
       const rs = L.map((x, i) => decideix(x, ops[i]));
       R.innerHTML = L.map((x, i) => blocGran(rs[i], i + 1, L.length) + ([7, 8, 22, 50].includes(+x.StatusId) ? '' : blocReq(ics[i]) + blocInc(ics[i])) + fitxa(x, rs[i], ics[i])).join('');
       beep(true);
-      parla(rs.map((r, i) => [r.say, r.gran === 'JA LLIURAT' ? '' : fpeVeu(L[i]), r.gran !== 'JA LLIURAT' && intentAvui(ics[i]) ? 'Intentat avui' : '', r.gran !== 'JA LLIURAT' ? veuReq(ics[i]) : ''].filter(Boolean).join('. ')).filter(Boolean).join('. '));
+      parla(rs.map((r, i) => [r.say, r.gran === 'JA LLIURAT' ? '' : fpeVeu(L[i]), r.gran !== 'JA LLIURAT' && intentAvui(ics[i]) ? 'Intentat avui' : '', r.gran !== 'JA LLIURAT' ? veuReq(ics[i]) : ''].filter((w, k, a) => w && a.indexOf(w) === k).join('. ')).filter(Boolean).join('. '));
       L.forEach((x, i) => desaHist({ c: String(x.ShippingId), g: rs[i].gran, bg: rs[i].c.bg, h: hhmm(new Date()) }));
     } catch (e) {
       const ses = String(e && e.message) === 'SESSIO';
