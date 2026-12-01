@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Zona Recepció 909
 // @namespace    recollit-entregat-909
-// @version      1.12
+// @version      1.13
 // @description  v1.11: als punts de concentració la veu diu el nom del punt en lloc del color; Celina ja no existeix (Salòria 34 = Groc). v1.7: si l'adreça només porta el número, busca el carrer a la línia del nom/empresa. v1.6: si és a la fulla d'un repartidor, la pantalla es pinta del color de la zona per adreça; la veu diu «FPE vençuda» en lloc de «Fora FPE». v1.5: la veu diu la FPE (FPE vençuda / FPE avui / FPE demà / FPE dia X). v1.4: FPE en gran al costat de la fitxa (es veu de lluny). v1.3: mostra sempre la FPE (data prevista d'entrega) amb avís AVUI / VENÇUDA / futura. Pantalla per al personal de recepció de la nau GLS 909: escaneja o escriu el número d'enviament i et diu de quin color és la zona on l'has de buscar (Vermell, Verd, Groc, Blau, Polígon, Organyà, Cerdanya, La Farga, Agència...), si és a l'estanteria, a la fulla d'un repartidor, al ParcelShop, si encara no ha arribat o si ja està lliurat. Consulta Atlas en directe i fa servir les mateixes zones que el Punteig 909. S'obre NOMÉS amb https://atlas.gls-spain.es/shippingfinder/index?zona909 (adreça pròpia); l'adreça normal de Mil Envíos no es toca mai.
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
@@ -297,7 +297,7 @@ return zoneOf;
       fetch(SZ_URL + '?' + q, { mode: 'no-cors' }).catch(() => {});
     } catch (e) { }
   }
-  const veuPunt909 = pt => ({ 'Grapats': 'Grapàts', 'Cap i Cua': 'Capicúa', 'Maido': 'Màido', 'Pepe y Dalda': 'Pepe y Dalda', 'Stash': 'Stash', 'Go Pack Express': 'Gopàck', 'Carlin': 'Carlín', 'Lui & Lei': 'Lúi Lèi', 'PS Recollit i Entregat': 'Riesele', 'Madahe / Rapidand': 'Madahe', 'Lleteries nau 6': 'Rea', 'Locker agència': 'Locker' }[pt] || String(pt || '').replace(/^PS\s+/i, ''));
+  const veuPunt909 = pt => ({ 'Grapats': 'Grapàts', 'Cap i Cua': 'Capicúa', 'Maido': 'Màido', 'Pepe y Dalda': 'Pepe y Dalda', 'Stash': 'Stàsh!', 'Go Pack Express': 'Gopàck', 'Carlin': 'Carlín', 'Lui & Lei': 'Lúi Lèi', 'PS Recollit i Entregat': 'Riesele', 'Madahe / Rapidand': 'Madahe', 'Lleteries nau 6': 'Rea', 'Locker agència': 'Locker' }[pt] || String(pt || '').replace(/^PS\s+/i, ''));
   function decideix(x, op) {
     const s = +x.StatusId;
     const P = String(x.nombrePSDestino || '').trim();
