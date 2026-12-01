@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Zona Recepció 909
 // @namespace    recollit-entregat-909
-// @version      1.16
-// @description  v1.11: als punts de concentració la veu diu el nom del punt en lloc del color; Celina ja no existeix (Salòria 34 = Groc). v1.7: si l'adreça només porta el número, busca el carrer a la línia del nom/empresa. v1.6: si és a la fulla d'un repartidor, la pantalla es pinta del color de la zona per adreça; la veu diu «FPE vençuda» en lloc de «Fora FPE». v1.5: la veu diu la FPE (FPE vençuda / FPE avui / FPE demà / FPE dia X). v1.4: FPE en gran al costat de la fitxa (es veu de lluny). v1.3: mostra sempre la FPE (data prevista d'entrega) amb avís AVUI / VENÇUDA / futura. Pantalla per al personal de recepció de la nau GLS 909: escaneja o escriu el número d'enviament i et diu de quin color és la zona on l'has de buscar (Vermell, Verd, Groc, Blau, Polígon, Organyà, Cerdanya, La Farga, Agència...), si és a l'estanteria, a la fulla d'un repartidor, al ParcelShop, si encara no ha arribat o si ja està lliurat. Consulta Atlas en directe i fa servir les mateixes zones que el Punteig 909. S'obre NOMÉS amb https://atlas.gls-spain.es/shippingfinder/index?zona909 (adreça pròpia); l'adreça normal de Mil Envíos no es toca mai.
+// @version      1.17
+// @description  v1.17: avís gran si el client ha demanat recollir a l'agència (REA) o ha derivat a ParcelShop; mostra l'última incidència (data, hora i motiu) i la solució posterior, amb avís gran «INTENTAT AVUI» si la incidència és d'avui; la veu ho diu. v1.11: als punts de concentració la veu diu el nom del punt en lloc del color; Celina ja no existeix (Salòria 34 = Groc). v1.7: si l'adreça només porta el número, busca el carrer a la línia del nom/empresa. v1.6: si és a la fulla d'un repartidor, la pantalla es pinta del color de la zona per adreça; la veu diu «FPE vençuda» en lloc de «Fora FPE». v1.5: la veu diu la FPE (FPE vençuda / FPE avui / FPE demà / FPE dia X). v1.4: FPE en gran al costat de la fitxa (es veu de lluny). v1.3: mostra sempre la FPE (data prevista d'entrega) amb avís AVUI / VENÇUDA / futura. Pantalla per al personal de recepció de la nau GLS 909: escaneja o escriu el número d'enviament i et diu de quin color és la zona on l'has de buscar (Vermell, Verd, Groc, Blau, Polígon, Organyà, Cerdanya, La Farga, Agència...), si és a l'estanteria, a la fulla d'un repartidor, al ParcelShop, si encara no ha arribat o si ja està lliurat. Consulta Atlas en directe i fa servir les mateixes zones que el Punteig 909. S'obre NOMÉS amb https://atlas.gls-spain.es/shippingfinder/index?zona909 (adreça pròpia); l'adreça normal de Mil Envíos no es toca mai.
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
 // @run-at       document-start
@@ -284,6 +284,55 @@ return zoneOf;
     return null;
   }
 
+  // v1.17: última incidència (i solució posterior) del registre de seguiment d'Atlas
+  async function incidOP(x) {
+    try {
+      const r = await W.fetch('/ShippingFinder/GetTrackingLog/?CodExp=' + encodeURIComponent(x.ShippingId) + '&CodPlaza=' + encodeURIComponent(x.SourceSquareId || ''), { credentials: 'include' });
+      const j = await r.json(); const L = ((j && j.Data) || []).map(e => ({ t: String(e.tipo || '').toUpperCase(), d: dataMs(e.fecha), c: e.codigo, ev: String(e.evento || '').replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim() })).filter(e => e.d).sort((a, b) => a.d - b.d);
+      let inc = null, sol = null, rep = null, req = null, psNom = '';
+      L.forEach((e, i) => {
+        if (e.t === 'INCIDENCIA') { inc = e; sol = null; }
+        else if (e.t === 'SOLUCION' && inc) sol = e;
+        if (e.t === 'ESTADO' && +e.c === 6) rep = e;
+        const mp = e.ev.match(/Derivado a ParcelShop[^(]*\(([^)]+)\)/i);
+        if (mp) psNom = mp[1].split('-')[0].replace(/^PS\s+/i, '').trim();
+        if (e.t === 'SOLUCION' && (+e.c === 51 || /PASARAN A RECOGER/i.test(e.ev)) || (e.t === 'SOLUCION' && (+e.c === 34 || /Derivada a ParcelShop/i.test(e.ev)))) {
+          const tipus = (+e.c === 51 || /PASARAN A RECOGER/i.test(e.ev)) ? 'REA' : 'PS';
+          const prev = L.slice(Math.max(0, i - 3), i + 1).some(q => q.t === 'INCIDENCIA' && (+q.c === 81 || +q.c === 96 || /CLIENTE|DESTINATARIO/i.test(q.ev)));
+          const via = (e.ev.split('--')[1] || '').trim();
+          req = { tipus, d: e.d, via, client: prev || /MyGLS|WEB|CLIENTE|DESTINATARIO/i.test(e.ev) };
+        }
+      });
+      if (req && req.tipus === 'PS') req.ps = psNom;
+      return { inc, sol, rep, req };
+    } catch (e) { return null; }
+  }
+  const esAvui = d => { if (!d) return false; const a = new Date(), b = new Date(d); return a.toDateString() === b.toDateString(); };
+  const intentAvui = ic => !!(ic && ic.inc && ic.rep && esAvui(ic.inc.d) && esAvui(ic.rep.d) && ic.inc.d >= ic.rep.d);
+  const netEv = t => String(t || '').replace(/^(INCIDENCIA|SOLUCION(ADA)?)\s*-\s*/i, '').replace(/\s*--\s*/g, ' — ');
+  function blocReq(ic) {
+    const q = ic && ic.req; if (!q) return '';
+    const qui = q.client ? 'EL CLIENT' : 'AGÈNCIA';
+    const quan = ddmm(q.d) + ' ' + hhmm(q.d) + (esAvui(q.d) ? ' (AVUI)' : '') + (q.via ? ' · ' + esc(q.via) : '');
+    return q.tipus === 'REA'
+      ? `<div class="inc req rea"><div class="it">${qui === 'EL CLIENT' ? 'EL CLIENT VE A BUSCAR-LO (REA)' : 'PASSARAN A RECOLLIR A L\'AGÈNCIA (REA)'}</div><div class="is">Sol·licitat ${quan}. No el posis a repartiment.</div></div>`
+      : `<div class="inc req ps"><div class="it">${qui === 'EL CLIENT' ? 'EL CLIENT L\'HA DERIVAT A PARCELSHOP' : 'DERIVAT A PARCELSHOP'}</div><div class="im">${esc(q.ps || 'ParcelShop')}</div><div class="is">${quan}</div></div>`;
+  }
+  const veuReq = ic => { const q = ic && ic.req; if (!q) return ''; return q.tipus === 'REA' ? (q.client ? 'Client ve a buscar-lo' : 'Recull a agència') : (q.client ? 'Derivat pel client' : ''); };
+  function blocInc(ic) {
+    if (!ic) return '';
+    const { inc, sol, rep } = ic;
+    const repTxt = rep ? `<div class="g">Última sortida a repartiment: <b>${ddmm(rep.d)} ${hhmm(rep.d)}</b>${esAvui(rep.d) ? ' (AVUI)' : ''}</div>` : '';
+    if (!inc) return `<div class="inc ok"><div class="it">SENSE INCIDÈNCIES</div>${repTxt}</div>`;
+    const av = intentAvui(ic), hoy = esAvui(inc.d);
+    return `<div class="inc ${av ? 'avui' : 'vella'}">
+      <div class="it">${av ? 'INTENTAT AVUI · ' + hhmm(inc.d) : (hoy ? 'INCIDÈNCIA AVUI (no és intent de repartiment) · ' + hhmm(inc.d) : 'ÚLTIMA INCIDÈNCIA · ' + ddmm(inc.d) + ' ' + hhmm(inc.d))}</div>
+      <div class="im">${esc(netEv(inc.ev))}</div>
+      ${sol ? `<div class="is">Solució ${ddmm(sol.d)} ${hhmm(sol.d)}: <b>${esc(netEv(sol.ev))}</b></div>` : '<div class="is">Sense solució posterior</div>'}
+      ${repTxt}
+    </div>`;
+  }
+
   // ================= DECISIÓ: ON L'HE DE BUSCAR? =================
   // Registre «SENSE ZONA» al full ASSIGNACIÓ REPARTO 909 (un per expedició i dia)
   const SZ_URL = 'https://script.google.com/macros/s/AKfycbyiKaK7NFLJ6LZmVSshBMeM9Y__67SjRbcl8aQxAHS8HnDxYyfFpSH1r2Tm6YI-NYs/exec', SZ_K = 'sz909-d8d14c1858a4';
@@ -376,6 +425,16 @@ return zoneOf;
   #zr909 .fpeG .d{font-size:clamp(48px,9vh,110px);font-weight:900}
   #zr909 .fpeG .e{font-size:clamp(22px,4vh,44px);font-weight:900;letter-spacing:1px}
   #zr909 .bd{display:inline-block;border-radius:6px;padding:1px 8px;font-size:14px;font-weight:800;color:#fff;background:#7c3aed;margin-left:6px;vertical-align:middle}
+  #zr909 .inc{border-radius:14px;padding:10px 16px;margin:8px 0 4px;font-size:18px;line-height:1.3}
+  #zr909 .inc .it{font-size:clamp(24px,4.2vh,46px);font-weight:900;letter-spacing:1px}
+  #zr909 .inc .im{font-size:clamp(18px,2.8vh,28px);font-weight:800}
+  #zr909 .inc .is{font-size:17px;margin-top:2px}
+  #zr909 .inc.avui{background:#d7261e;color:#fff}
+  #zr909 .inc.avui .g{color:#ffe1df}
+  #zr909 .inc.vella{background:#fff3c4;color:#3d2e00}
+  #zr909 .inc.ok{background:#e3f4e5;color:#14532d}
+  #zr909 .inc.rea{background:#1f2a44;color:#fff}
+  #zr909 .inc.ps{background:#c2185b;color:#fff}
   #zr909 .cob{display:inline-block;background:#fff3c4;border-radius:8px;padding:4px 10px;font-weight:800;margin-top:4px;font-size:17px}
   #zr909 .buit{color:#5a6290;font-size:24px;text-align:center;padding:50px 20px;background:#fff;border-radius:18px}
   #zr909 aside{width:250px;flex:none;background:#fff;border-radius:14px;padding:10px;overflow:auto;box-shadow:0 2px 8px #0b144622}
@@ -442,7 +501,7 @@ return zoneOf;
     const h = new Date(); h.setHours(0,0,0,0); const d0 = new Date(fd); d0.setHours(0,0,0,0); const dif = Math.round((d0 - h) / 864e5);
     return dif < 0 ? 'FPE vençuda' : dif === 0 ? 'FPE avui' : dif === 1 ? 'FPE demà' : 'FPE dia ' + d0.getDate();
   }
-  function fitxa(x, r) {
+  function fitxa(x, r, ic) {
     const cob = (+x.CashOnDelivery || 0) + (+x.Due || 0);
     const prem = PREMIUM(x.Schedule, x.ServiceId);
     const fd = dataMs(x.EstimatedDate); let fpeH = '';
@@ -457,7 +516,7 @@ return zoneOf;
       ${r.op ? `<div class="g">Última lectura a Atlas: <b>${esc(r.op)}</b></div>` : ''}
       ${cob > 0 ? `<div class="cob">💶 Cobrar ${eur(cob)}${+x.CashOnDelivery > 0 ? ' (reemborsament ' + eur(x.CashOnDelivery) + ')' : ''}${+x.Due > 0 ? ' (ports deguts ' + eur(x.Due) + ')' : ''}</div>` : ''}
       </div>${fpeH}
-    </div>`;
+    </div>${[7, 8, 22, 50].includes(+x.StatusId) ? '' : blocReq(ic) + blocInc(ic)}`;
   }
 
   let cercant = false;
@@ -478,11 +537,11 @@ return zoneOf;
         beep(false); parla('No trobat'); desaHist({ c: code, g: 'NO TROBAT', bg: ESP.NO.bg, h: hhmm(new Date()) });
         return;
       }
-      const ops = await Promise.all(L.map(zonaOP));
+      const [ops, ics] = await Promise.all([Promise.all(L.map(zonaOP)), Promise.all(L.map(incidOP))]);
       const rs = L.map((x, i) => decideix(x, ops[i]));
-      R.innerHTML = L.map((x, i) => blocGran(rs[i], i + 1, L.length) + fitxa(x, rs[i])).join('');
+      R.innerHTML = L.map((x, i) => blocGran(rs[i], i + 1, L.length) + fitxa(x, rs[i], ics[i])).join('');
       beep(true);
-      parla(rs.map((r, i) => [r.say, r.gran === 'JA LLIURAT' ? '' : fpeVeu(L[i])].filter(Boolean).join('. ')).filter(Boolean).join('. '));
+      parla(rs.map((r, i) => [r.say, r.gran === 'JA LLIURAT' ? '' : fpeVeu(L[i]), r.gran !== 'JA LLIURAT' && intentAvui(ics[i]) ? 'Intentat avui' : '', r.gran !== 'JA LLIURAT' ? veuReq(ics[i]) : ''].filter(Boolean).join('. ')).filter(Boolean).join('. '));
       L.forEach((x, i) => desaHist({ c: String(x.ShippingId), g: rs[i].gran, bg: rs[i].c.bg, h: hhmm(new Date()) }));
     } catch (e) {
       const ses = String(e && e.message) === 'SESSIO';
