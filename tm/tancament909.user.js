@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tancament 909 (boto Atlas)
 // @namespace    recollit-entregat-909
-// @version      1.32
+// @version      1.33
 // @description  Tancament diari Atlas agencia 909: boto Executar/Simular
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
@@ -11,7 +11,7 @@
 // ==/UserScript==
 
 const TANC909=function(){
-const S=window.TANC={v:'1.32',res:null,step:'',running:false,done:new Set()};
+const S=window.TANC={v:'1.33',res:null,step:'',running:false,done:new Set()};
 const sl=ms=>new Promise(r=>setTimeout(r,ms));
 const z=n=>String(n).padStart(2,'0');
 const avui=()=>{const d=new Date();return z(d.getDate())+'/'+z(d.getMonth()+1)+'/'+d.getFullYear();};
@@ -179,7 +179,10 @@ const c=cat(l);if(c==='R'&&!ttl(l).includes(T))continue;G[c].push(key(l));}if(!G
 for(const g of (o.groups||['Z1000','ARR','R','NAU','Z2000','ALT','REA']))for(const K of G[g]){const l=await fl(K);
 S.step=g+' '+K.n;S.cK=K;S.cG=g;if(!l){add('err','fulla no trobada '+K.n);continue;}try{if(await openLi(l))await F[g](l,o);else add('err','no carrega '+K.n);}catch(err){add('err',g+' '+nm(l)+' '+err.message);}}
 if(o.ant!==false){const N=+o.diesAnt||7,d0=new Date(+TT.slice(0,4),+TT.slice(4,6)-1,+TT.slice(6)),a=new Date(d0),b=new Date(d0);a.setDate(a.getDate()-N);b.setDate(b.getDate()-1);S.rng=[dmy(a),dmy(b)];S.step='prep dies anteriors';await S.prep();const GA={Z1000:[],ARR:[],ALT:[],Z2000:[],R:[]};for(const l of lis()){if(!cnt(l))continue;if(NOTOUCH.test(pre(l))||NOTOUCH.test(ttl(l)))continue;const c=cat(l);if(!GA[c]||ttl(l).includes(T))continue;GA[c].push(key(l));}
-for(const g of (o.groupsAnt||['Z1000','ARR','ALT','Z2000','R']))for(const K of GA[g]){const l=await fl(K);S.step='ANT '+g+' '+K.n;S.cK=K;S.cG=g;if(!l){add('err','fulla anterior no trobada '+K.n);continue;}try{if(await openLi(l)){const sh=shn(l),cn=()=>R.a1000.length+R.a2000.length+R.i93.length+R.elim.length+R.s51.length+R.eco.length+R.ps999.length+R.rAnt.length,n0=cn();await F[g==='R'?'RA':g](l,o);add('ant',g+' '+sh+' '+K.n+(cn()>n0?' -> amb canvis/avisos':''));}else add('err','no carrega (dia anterior) '+K.n);}catch(err){add('err','ANT '+g+' '+K.n+' '+err.message);}}
+// v1.33: les fulles R anteriors ja liquidades que s'han revisat un cop sense canvis es guarden (localStorage TANC_NETES) i no es tornen a obrir (una fulla liquidada ja no canvia). o.antTot=true les revisa totes.
+let NT={};try{NT=JSON.parse(localStorage.getItem('TANC_NETES')||'{}')||{};}catch(e){NT={};}let nSalt=0;
+for(const g of (o.groupsAnt||['Z1000','ARR','ALT','Z2000','R']))for(const K of GA[g]){const l=await fl(K);S.step='ANT '+g+' '+K.n;S.cK=K;S.cG=g;if(!l){add('err','fulla anterior no trobada '+K.n);continue;}const it=g==='R'?ko.dataFor(l):null,cd=it?String(ko.unwrap(it.SheetCode)||''):'',liq=!!it&&+ko.unwrap(it.Status)===2;if(cd&&NT[cd]&&!o.antTot){nSalt++;continue;}try{if(await openLi(l)){const sh=shn(l),cn=()=>R.a1000.length+R.a2000.length+R.i93.length+R.elim.length+R.s51.length+R.eco.length+R.ps999.length+R.rAnt.length,n0=cn();await F[g==='R'?'RA':g](l,o);if(liq&&cd&&cn()===n0&&!S.dry)NT[cd]=TT;add('ant',g+' '+sh+' '+K.n+(cn()>n0?' -> amb canvis/avisos':''));}else add('err','no carrega (dia anterior) '+K.n);}catch(err){add('err','ANT '+g+' '+K.n+' '+err.message);}}
+if(nSalt)add('ant','R: '+nSalt+' fulles anteriors liquidades i ja revisades, no s han tornat a obrir');try{const ks=Object.keys(NT).sort((x,y)=>NT[y].localeCompare(NT[x])).slice(0,3000);const o2={};ks.forEach(k=>o2[k]=NT[k]);localStorage.setItem('TANC_NETES',JSON.stringify(o2));}catch(e){}
 S.rng=[T,T];S.step='prep avui';await S.prep();}
 if(o.sinf!==false){S.step='trazabilitat Sin inf.';try{await sinInf(o);}catch(err){add('err','Pas Sin inf.: '+err.message);}}
 if(o.liq!==false){try{await liqR();}catch(err){add('err','Liquidacio fulles R: '+err.message);}}
