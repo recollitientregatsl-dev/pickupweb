@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tancament 909 (boto Atlas)
 // @namespace    recollit-entregat-909
-// @version      1.33
+// @version      1.34
 // @description  Tancament diari Atlas agencia 909: boto Executar/Simular
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
@@ -11,7 +11,7 @@
 // ==/UserScript==
 
 const TANC909=function(){
-const S=window.TANC={v:'1.33',res:null,step:'',running:false,done:new Set()};
+const S=window.TANC={v:'1.34',res:null,step:'',running:false,done:new Set()};
 const sl=ms=>new Promise(r=>setTimeout(r,ms));
 const z=n=>String(n).padStart(2,'0');
 const avui=()=>{const d=new Date();return z(d.getDate())+'/'+z(d.getMonth()+1)+'/'+d.getFullYear();};
@@ -144,6 +144,7 @@ const s=stt(ev);if(s.del)continue;if(FT.test(x.inc)||lastFT(ev)){await fxt(x.e,o
 Z1000:async(l,o)=>{for(const x of rI('Z1000')){const y=ymd(x.f);if(S.done.has(x.e)||!y||y>TT)continue;
 S.step='Z1000 '+x.e;if(R2000.test(x.inc)){await to(x.e,'2000','Z1000');continue;}if(DET.test(x.inc)){await det(x,'Z1000');continue;}const ev=await trk(x.e);if(!ev)continue;
 const s=stt(ev);if(s.dev){const r=await elim(x.e);r==='OK'?add('elim',x.e):add('err',x.e+' eliminar '+r);continue;}if(s.del&&isParc(x,ev)&&parcAvui(x.e,x.inc)){add('parc',x.e+' parcial d avui, es queda a Z1000');dn(x.e);continue;}if(s.del&&!isParc(x,ev)){{const r=await elim(x.e);if(r==='OK'){add('elim',x.e+' Z1000');dn(x.e);}else add('err',x.e+' eliminar '+r+' Z1000');}continue;}if(ECO(x)&&!s.s51&&ev.some(v=>v.t==='I'&&ATT.test(v.x))){await eco(x,'Z1000',false);continue;}if(FT.test(x.inc)||lastFT(ev)){await fxt(x.e,o.motiuZ,'Z1000',false);continue;}if(s.incT){if(s.last&&s.last.t==='S'&&s.last.d.startsWith(T))add('sol',x.e+': '+s.last.x.replace(/\{[^}]*\}/g,'').replace(/\s+/g,' ').slice(0,70));continue;}if(PS.test(x.inc)||ev.some(v=>PS.test(v.x))){const g=await grab(x.e,'I - 96 -','SACAMOS EN PROXIMO REPARTO',true,50);if(pc(g,x.e,'Z1000'))continue;if(g==='OK'){add('ps',x.e);dn(x.e);}else add(g==='NO PERMES'?'exc':'err',x.e+' I96 ParcelShop '+(g==='NO PERMES'?'no permesa (ja recepcionat al PS?)':g));continue;}if(s.last&&s.last.t==='I'&&R2000.test(s.last.x)){await to(x.e,'2000','Z1000');continue;}if(y<TT&&!nd(s)){add('pas',x.e+' FPE '+x.f.slice(0,5)+' Z1000');continue;}const sq=sosp(ev);if(sq)add('sos',x.e+' incidentat '+(sq.n+1)+' dies des de '+sq.d0+' (entrega dia siguiente) sense sortir a reparto: revisar si esta entregat (incidentat igualment)');await i93(x.e,o.motiuZ,'Z1000',false);}await elimMc('Z1000');}};
+// v1.34: la finestra de confirmacio (SweetAlert) es position:fixed i no te offsetParent: es detecta amb jQuery :visible.
 // v1.32: liquidacio automatica de les fulles R d'avui un cop incidentat tot. Nomes fulles tancades pel repartidor (status 1); si encara es oberta (en ruta) o queda algun enviament sense entrega ni incidencia (vol dir que alguna cosa ha fallat), no es liquida i surt al panell. Fulles R amb 0 enviaments: s'esborren (com fa l'Atlas). Finestra de discrepancies (no han fet almacenado): s'accepta i es liquida igualment, i queda anotat.
 async function liqR(){S.step='prep liquidacio';await S.prep();const SS=()=>ko.unwrap(my.vm.sumarySheets)||[];
 const ks=lis().filter(l=>cat(l)==='R'&&ttl(l).includes(T)&&!NOTOUCH.test(pre(l))&&!NOTOUCH.test(ttl(l))).map(key);
@@ -160,7 +161,7 @@ if(S.dry){add('liq',sh+(zero?' buida: s esborraria':'')+' (simulacio)');continue
 await wt();my.CloseLiquidateSheet('liquidar');
 let ok=false,disc=false,why='no ha sortit la confirmacio';for(let t=0;t<50;t++){await sl(500);
 if(ko.unwrap(my.vm.showModalSmartCourier)){if(disc){why='discrepancies repetides';break;}disc=true;my.vm.showModalSmartCourier(false);await sl(800);my.ConfirmCloseSheet();continue;}
-const box=[...document.querySelectorAll('.sweet-alert,.swal-modal,.swal2-popup')].find(b=>b.offsetParent&&getComputedStyle(b).display!=='none');
+const box=[...document.querySelectorAll('.sweet-alert,.swal-modal,.swal2-popup')].find(b=>jQuery(b).is(':visible')&&getComputedStyle(b).display!=='none'&&getComputedStyle(b).opacity!=='0');
 if(box){const tx=box.innerText||'';const yes=box.querySelector('button.confirm,.swal-button--confirm,.swal2-confirm'),no=box.querySelector('button.cancel,.swal-button--cancel,.swal2-cancel');
 if(!tx.includes(cd)){if(no)no.click();why='confirmacio inesperada: '+tx.replace(/\s+/g,' ').slice(0,80);break;}
 if(yes){yes.click();ok=true;}break;}}
