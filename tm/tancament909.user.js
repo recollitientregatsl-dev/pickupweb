@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tancament 909 (boto Atlas)
 // @namespace    recollit-entregat-909
-// @version      1.37
+// @version      1.37.1
 // @description  Tancament diari Atlas agencia 909: boto Executar/Simular
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
@@ -11,7 +11,7 @@
 // ==/UserScript==
 
 const TANC909=function(){
-const S=window.TANC={v:'1.36',res:null,step:'',running:false,done:new Set()};
+const S=window.TANC={v:'1.37.1',res:null,step:'',running:false,done:new Set()};
 const sl=ms=>new Promise(r=>setTimeout(r,ms));
 const z=n=>String(n).padStart(2,'0');
 const avui=()=>{const d=new Date();return z(d.getDate())+'/'+z(d.getMonth()+1)+'/'+d.getFullYear();};
