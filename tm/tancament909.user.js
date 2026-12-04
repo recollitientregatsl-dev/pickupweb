@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tancament 909 (boto Atlas)
 // @namespace    recollit-entregat-909
-// @version      1.36
+// @version      1.37
 // @description  Tancament diari Atlas agencia 909: boto Executar/Simular
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
@@ -29,7 +29,9 @@ const isPk=x=>/^909-5$/.test(x.cli)||/^PICKUP/i.test(x.nc);
 const ECO=x=>x.hr==='18'&&x.srv==='37';
 const ATT=/^(AUSENTE|PUNTO ENTREGA NO DISPONIBLE)/i;
 const EXPR=x=>x.hr==='0'||x.hr==='2';
-const OBSE='AGOTADOS INTENTOS DESTINATARIO TIENE 10 DIAS PARA RECOGER EN AGENCIA';
+// v1.37: Peak GLS (des del 30/11/2026) termini de devolucio 7 dies habils (abans 10). Acabat el Peak, tornar DIES_REC a '10 DIAS'.
+const DIES_REC='7 DIAS HABILES';
+const OBSE='AGOTADOS INTENTOS DESTINATARIO TIENE '+DIES_REC+' PARA RECOGER EN AGENCIA';
 const shn=l=>{const h=hoja(),d=(ttl(l).match(/\d\d\/\d\d\/\d{4}/)||[''])[0];return pre(l)+(h?' f.'+h:'')+(d?' '+d:'');};
 const rI=sh=>rows().map(info).filter(x=>{if(S.wh&&!S.wh[x.e])S.wh[x.e]={K:S.cK,g:S.cG,sh,inc:x.inc,del:x.del,pk:isPk(x),rng:(S.rng||[]).join('-')};if(S.done.has(x.e))return false;if(x.dst&&x.dst!=='909'){if(/^Z(999|1000)(\D|$)/.test(sh)&&!S.mcq.includes(x.e))S.mcq.push(x.e);dn(x.e);return false;}if(isPk(x)){if(!x.del)add('pick',x.e+' '+(x.inc||'sense incidencia')+' '+sh);dn(x.e);return false;}return true;});
 const nm=l=>l.innerText.replace(/\s+/g,'');
@@ -80,7 +82,7 @@ const dn=e=>S.done.add(e);
 const R1000=/^(AUSENTE|CAUSA DE FUERZA MAYOR|PUNTO ENTREGA NO DISPONIBLE|FACILITADA SOLUCION.*|NO TIENE DINERO|RETORNO NO PREPARADO)$/,R2000=/^(NO ACEPTA|FALTAN DATOS|DIRECCI[O\u00d3]N INCORRECTA)/,STORE=/LOC-|MAGATZEM|RACO|ALMACENADO/;
 const PARC=/FALTA[N]? BULTOS|ENTREGA PARCIAL/i,DET=/DETERIORAD/,NOTOUCH=/(^|\D)(707070|808080|818181|828282|838383|848484|858585)(\D|$)/,PS=/PARCEL ?SHOP/i;
 const nd=s=>!!(s.last&&s.last.t==='S'&&!/PASARAN A RECOGER|RECOGERAN EN AGENCIA/.test(s.last.x));
-const OBS2='AGOTADOS INTENTOS. DESTINATARIO TIENE 10 DIAS PARA RECOGER EL ENVIO';
+const OBS2='AGOTADOS INTENTOS. DESTINATARIO TIENE '+DIES_REC+' PARA RECOGER EL ENVIO';
 const FT=/FALTA DE TIEMPO/i,TRANS=/RETRASO EN RUTA/i;
 const lastFT=ev=>{const i=ev.filter(v=>v.t==='I').pop();return !!i&&FT.test(i.x);};
 async function to(e,rep,sh){const a=await assign(e,rep);if(a==='OK'){add(rep==='1000'?'a1000':'a2000',e);dn(e);S.mv&&S.mv.add(e);}else add('err',e+' ->'+rep+' '+a+' '+sh);}
