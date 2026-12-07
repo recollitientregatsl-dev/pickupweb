@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tancament 909 (boto Atlas)
 // @namespace    recollit-entregat-909
-// @version      1.37.1
+// @version      1.38
 // @description  Tancament diari Atlas agencia 909: boto Executar/Simular
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
@@ -11,7 +11,7 @@
 // ==/UserScript==
 
 const TANC909=function(){
-const S=window.TANC={v:'1.37.1',res:null,step:'',running:false,done:new Set()};
+const S=window.TANC={v:'1.38',res:null,step:'',running:false,done:new Set()};
 const sl=ms=>new Promise(r=>setTimeout(r,ms));
 const z=n=>String(n).padStart(2,'0');
 const avui=()=>{const d=new Date();return z(d.getDate())+'/'+z(d.getMonth()+1)+'/'+d.getFullYear();};
@@ -81,11 +81,14 @@ const sosp=ev=>{const s0=ev.find(v=>v.t==='S'&&EDS.test(v.x));if(!s0)return null
 const dn=e=>S.done.add(e);
 const R1000=/^(AUSENTE|CAUSA DE FUERZA MAYOR|PUNTO ENTREGA NO DISPONIBLE|FACILITADA SOLUCION.*|NO TIENE DINERO|RETORNO NO PREPARADO)$/,R2000=/^(NO ACEPTA|FALTAN DATOS|DIRECCI[O\u00d3]N INCORRECTA)/,STORE=/LOC-|MAGATZEM|RACO|ALMACENADO/;
 const PARC=/FALTA[N]? BULTOS|ENTREGA PARCIAL/i,DET=/DETERIORAD/,NOTOUCH=/(^|\D)(707070|808080|818181|828282|838383|848484|858585)(\D|$)/,PS=/PARCEL ?SHOP/i;
+// v1.38: un cop posada la REA (S-51 / I-96 Recoge en agencia, p.ex. AGOTADOS INTENTOS) l'enviament no s'incidenta mes ni va a la 1000, encara que surti com a Sin inf. (cas 1386136290: era a l'estanteria 828282 i el pas Sin inf. el va portar a la Z1000 amb I-93 el 03/12 i el 04/12)
+const REAX=/PASARAN A RECOGER|RECOGE(RAN)? EN AGENCIA|AGOTADOS INTENTOS/i;
+const reaP=ev=>{const sl=(ev||[]).filter(v=>v.t==='S');const l=sl[sl.length-1];return !!l&&REAX.test(l.x);};
 const nd=s=>!!(s.last&&s.last.t==='S'&&!/PASARAN A RECOGER|RECOGERAN EN AGENCIA/.test(s.last.x));
 const OBS2='AGOTADOS INTENTOS. DESTINATARIO TIENE '+DIES_REC+' PARA RECOGER EL ENVIO';
 const FT=/FALTA DE TIEMPO/i,TRANS=/RETRASO EN RUTA/i;
 const lastFT=ev=>{const i=ev.filter(v=>v.t==='I').pop();return !!i&&FT.test(i.x);};
-async function to(e,rep,sh){const a=await assign(e,rep);if(a==='OK'){add(rep==='1000'?'a1000':'a2000',e);dn(e);S.mv&&S.mv.add(e);}else add('err',e+' ->'+rep+' '+a+' '+sh);}
+async function to(e,rep,sh){if(rep==='1000'&&reaP(S.ev[e])){if(!R.reaP.some(v=>v.startsWith(e+' ')))add('reaP',e+' '+sh+' (REA, no mogut a 1000)');dn(e);return;}const a=await assign(e,rep);if(a==='OK'){add(rep==='1000'?'a1000':'a2000',e);dn(e);S.mv&&S.mv.add(e);}else add('err',e+' ->'+rep+' '+a+' '+sh);}
 const pc=(g,e,sh)=>{if(g!=='PARCIAL')return false;add('parc',e+' '+sh);dn(e);return true;};
 const isParc=(x,ev)=>PARC.test(x.inc||'')||(ev||[]).some(v=>PARC.test(v.x));
 // v1.25: un parcial/falten bultos nomes evita la incidencia si es d'avui i no hi ha cap solucio posterior (p.ex. ENTREGA DIA SIGUIENTE)
@@ -93,7 +96,7 @@ const parcAvui=(e,inc,dc)=>{const ev=S.ev[e]||[];const p=ev.filter(v=>PARC.test(
 // v1.26: enviaments d'altres agencies (Dst no 909) surten a desti el mateix dia: no s'incidenten, no van a la 1000 i s'eliminen de la Z999/Z1000 sense informar-ne
 async function elimMc(sh){const q=(S.mcq||[]).splice(0);for(const e of q){S.step=sh+' treu Dst no 909 '+e;const r=await elim(e);if(r==='OK')add('elimMc',e+' '+sh);else add('malc',e+' no eliminat ('+r+') '+sh);}}
 async function elimDel(x,sh){const ev=await trk(x.e);if(!ev)return;if(isParc(x,ev)){add('parc',x.e+' parcial '+sh);return to(x.e,'1000',sh);}const r=await elim(x.e);if(r==='OK'){add('elim',x.e+' '+sh);dn(x.e);}else add('err',x.e+' eliminar '+r+' '+sh);}
-async function i93(e,obs,sh,rep){const g=await grab(e,'I - 93 -',obs,true);if(pc(g,e,sh))return false;if(g!=='OK'){add(g==='NO PERMES'?'exc':'err',e+' I93 '+(g==='NO PERMES'?'no permesa (entregat?)':g)+' '+sh);return false;}add('i93',e);dn(e);if(rep)await to(e,'1000',sh);return true;}
+async function i93(e,obs,sh,rep){if(reaP(S.ev[e])){add('reaP',e+' '+sh+' (REA, no incidentat ni mogut)');dn(e);return false;}const g=await grab(e,'I - 93 -',obs,true);if(pc(g,e,sh))return false;if(g!=='OK'){add(g==='NO PERMES'?'exc':'err',e+' I93 '+(g==='NO PERMES'?'no permesa (entregat?)':g)+' '+sh);return false;}add('i93',e);dn(e);if(rep)await to(e,'1000',sh);return true;}
 async function s51(e,obs,sh){const g=await grab(e,'S - 51 -',obs,false);if(g==='NO PERMES'){const ev=S.ev[e]||await trk(e);if(ev&&stt(ev).s51){add('s51',e+' (ja tenia REA)');dn(e);return;}}if(g==='OK'){add('s51',e);dn(e);}else add(g==='NO PERMES'?'exc':'err',e+' S51 '+(g==='NO PERMES'?'no permesa':g)+' '+sh);}
 async function aus2(x,sh){if(EXPR(x)){const ev=await trk(x.e);if(!ev)return;const a=ev.filter(v=>v.t==='I'&&/^AUSENTE/.test(v.x));if(a.length>=2&&a[a.length-1].d.slice(0,10)===a[a.length-2].d.slice(0,10)){add('exp2',x.e+' '+(x.hr==='0'?'10:30':'14h')+' 2 ausentes el '+a[a.length-1].d.slice(0,5)+': sense S-51, a 1000 '+sh);return to(x.e,'1000',sh);}}return s51(x.e,OBS2,sh);}
 async function eco(x,sh,mv){let g=await grab(x.e,'S - 51 -',OBSE,false);if(g==='NO PERMES'){const a=await grab(x.e,'I - 96 -',OBSE,true,51);g=a==='OK'?'OK':'I96 '+a;}if(g==='OK'){add('eco',x.e+' '+sh);dn(x.e);if(mv)await to(x.e,'1000',sh);}else add(g==='NO PERMES'?'exc':'err',x.e+' Economy S51 '+g+' '+sh);}
@@ -106,12 +109,12 @@ async function incR(x,obs,sh){const y=ymd(x.f);if(y&&y<TT){const ev=await trk(x.
 const PSH=x=>x.hr==='19'||PS.test(x.hr||'');
 async function qSin(){const tk=document.querySelector('input[name=__RequestVerificationToken]');if(!tk)throw new Error('sense token Atlas');const p=new URLSearchParams({entOrdinaria:true,fhasta:'',fdesde:'',fpedesde:T,fpehasta:T,entDomiciliaria:true,entCampanas:true,entGrandesSuperficies:true,Cliente:'',destino:'909',Repartidor:'',prodPropio:'',resumen:false,detalle:true,agrupar:3,informe:5,Zona0:true,Zona1:true,Zona2:true,SinAtributos:'',fechavista:'',codred:'',columnas:'9',itemsResultManagementZzDetalle:'',itemsResultManagementZzResumen:'',PSEnVuelo:true,__RequestVerificationToken:tk.value});const r=await fetch('/ManagementZz/GetInformesManagementZ',{method:'POST',body:p.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'}});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();if(typeof j==='string')throw new Error(j.slice(0,80));return j.ManagmentZzDetalle||[];}
 async function sinInf(o){const L=await qSin();if(!L.length)return;const fet=new Set();
-for(const d of L){const e=String(d.codexp),w=S.wh[e];if(!w||!w.K||w.pk||w.del||w.inc||S.mv.has(e)||!['R','ARR','Z1000','ALT'].includes(w.g)||w.rng!==T+'-'+T)continue;
+for(const d of L){const e=String(d.codexp),w=S.wh[e];if(REAX.test(String(d.solucion||''))){add('reaP',e+' Sin inf. (REA: '+String(d.solucion).slice(0,30)+')');fet.add(e);continue;}if(!w||!w.K||w.pk||w.del||w.inc||S.mv.has(e)||!['R','ARR','Z1000','ALT'].includes(w.g)||w.rng!==T+'-'+T)continue;
 S.step='Sin inf. '+e;const l=await fl(w.K);if(!l)continue;if(!row(e)&&!await openLi(l))continue;if(!row(e))continue;
 const mv=!(w.g==='ALT'&&STORE.test(String(w.K.t).toUpperCase()));if(await i93(e,o.motiuZ,'Sin inf. '+w.sh,mv)){fet.add(e);add('sinfOk',e+' '+w.sh+(S.dry?' (simulacio)':''));}}
 let F2=L.filter(d=>!fet.has(String(d.codexp)));
 // v1.30: Sin inf. que no son a cap fulla (llegits a l'arribada pero sense assignar): s'afegeixen a la Z1000 (Asignar expedicion + Enter) i es posa la I-93
-const nv=F2.filter(d=>!S.wh[String(d.codexp)]);if(nv.length){const lz=lis().find(x=>/^Z1000\[/.test(nm(x)));if(!lz)add('err','Sin inf.: no trobo la fulla Z1000');else{let ob=false;for(const d of nv){const e=String(d.codexp);S.step='Sin inf. a Z1000 '+e;if(S.dry){fet.add(e);add('sinfOk',e+' no vist -> Z1000 + I-93 (simulacio)');continue;}if(!row(e)){if(!ob){await openLi(lz);ob=true;}const inp=document.getElementById('expeditionInputAsigExpedition');if(!inp){add('err',e+' Sin inf.: no hi ha Asignar expedicion');continue;}inp.value=e;jQuery(inp).trigger(jQuery.Event('keyup',{keyCode:13,which:13}));for(let t=0;t<25&&!row(e);t++)await sl(600);}if(!row(e)){add('err',e+' Sin inf.: no s ha pogut afegir a la Z1000');continue;}await sl(500);if(await i93(e,o.motiuZ,'Sin inf. Z1000',false)){fet.add(e);add('sinfOk',e+' no vist -> Z1000 + I-93');}}}F2=L.filter(d=>!fet.has(String(d.codexp)));}
+const nv=F2.filter(d=>!S.wh[String(d.codexp)]&&!REAX.test(String(d.solucion||'')));if(nv.length){const lz=lis().find(x=>/^Z1000\[/.test(nm(x)));if(!lz)add('err','Sin inf.: no trobo la fulla Z1000');else{let ob=false;for(const d of nv){const e=String(d.codexp);S.step='Sin inf. a Z1000 '+e;if(S.dry){fet.add(e);add('sinfOk',e+' no vist -> Z1000 + I-93 (simulacio)');continue;}if(!row(e)){if(!ob){await openLi(lz);ob=true;}const inp=document.getElementById('expeditionInputAsigExpedition');if(!inp){add('err',e+' Sin inf.: no hi ha Asignar expedicion');continue;}inp.value=e;jQuery(inp).trigger(jQuery.Event('keyup',{keyCode:13,which:13}));for(let t=0;t<25&&!row(e);t++)await sl(600);}if(!row(e)){add('err',e+' Sin inf.: no s ha pogut afegir a la Z1000');continue;}await sl(500);if(await i93(e,o.motiuZ,'Sin inf. Z1000',false)){fet.add(e);add('sinfOk',e+' no vist -> Z1000 + I-93');}}}F2=L.filter(d=>!fet.has(String(d.codexp)));}
 if(fet.size&&!S.dry){await sl(2000);try{F2=await qSin();}catch(err){}}
 for(const d of F2){const e=String(d.codexp),w=S.wh[e];add('sinf',e+(String(d.horario)==='19'?' PARCEL SHOP':'')+' estat '+d.codestado+' - '+(w?w.sh+(w.inc?' ('+w.inc+')':''):'no vist a cap fulla del tancament')+(d.incidencia?' - ult. inc. '+String(d.incidencia).slice(0,30):''));}}
 const F={
@@ -178,7 +181,7 @@ S.run=async(o={})=>{if(S.running)return 'ja corre';if(!(/\/delivery/i.test(locat
 S.dry=!!o.dry;
 S.vw=setInterval(()=>{document.title=(S.dry?'SIM ':'TANC ')+S.step+(document.hidden?' - SEGON PLA!':'');if(document.hidden&&!vt){vt=true;add('exc','AVIS: pestanya en segon pla durant el tancament (va molt mes lent)');}},5000);
 S.done=new Set();
-S.ev={};S.rng=[T,T];S.wh={};S.mv=new Set();S.mcq=[];S.cK=null;S.cG='';R=S.res={t0:new Date().toLocaleTimeString(),sinf:[],sinfOk:[],ps999:[],ant:[],a1000:[],a2000:[],s51:[],i93:[],rea:[],elim:[],sol:[],det:[],ps:[],parc:[],dsol:[],pas:[],fut:[],ft:[],sos:[],exp2:[],resR:[],eco:[],pick:[],malc:[],rAnt:[],elimMc:[],liq:[],noLiq:[],exc:[],err:[]};
+S.ev={};S.rng=[T,T];S.wh={};S.mv=new Set();S.mcq=[];S.cK=null;S.cG='';R=S.res={t0:new Date().toLocaleTimeString(),sinf:[],sinfOk:[],ps999:[],ant:[],a1000:[],a2000:[],s51:[],i93:[],rea:[],elim:[],sol:[],det:[],ps:[],parc:[],dsol:[],pas:[],fut:[],ft:[],sos:[],exp2:[],resR:[],eco:[],reaP:[],pick:[],malc:[],rAnt:[],elimMc:[],liq:[],noLiq:[],exc:[],err:[]};
 try{if(o.prep!==false){S.step='prep';await S.prep();}const G={R:[],ARR:[],NAU:[],ALT:[],REA:[],Z2000:[],Z1000:[]};for(const l of lis()){if(!cnt(l))continue;if(NOTOUCH.test(pre(l))||NOTOUCH.test(ttl(l)))continue;
 const c=cat(l);if(c==='R'&&!ttl(l).includes(T))continue;G[c].push(key(l));}if(!G.R.length)add('err','cap fulla R amb data '+T);
 for(const g of (o.groups||['Z1000','ARR','R','NAU','Z2000','ALT','REA']))for(const K of G[g]){const l=await fl(K);
@@ -305,7 +308,7 @@ f.remove();
 S.segRes=out;
 S.step='seg FET';return out;};
 S.llista=()=>{let res=S.res;if(!res){try{res=JSON.parse(localStorage.getItem('CL_TANC_RES')||'null')?.res;}catch(e){}}if(!res){alert('Encara no hi ha cap tancament ni simulacio feta.');return;}
-const LB=[['sinf','SIN INF. FPE AVUI (penalitzen!)'],['noLiq','FULLES R NO LIQUIDADES (fer-ho a ma)'],['liq','Fulles R liquidades'],['ps999','PARCEL SHOP encallats a la 999'],['exc','A revisar'],['sos','Sospitosos entregats (incidentats igualment, revisar)'],['exp2','Express 10:30/14h: 2 ausentes mateix dia (sense S-51)'],['pick','Pickups (no tocats)'],['eco','Economy: S-51 agotados intentos'],['err','ERRORS'],['dsol','Sol.licitud devolucio (AVIS)'],['resR','Queden a fulles R'],['rAnt','Fulles R de dies anteriors (no entregats -> 1000/2000)'],['pas','FPE passada sense dades noves'],['parc','Parcials / falten bultos'],['elim','Eliminats de reparto'],['a1000','A la 1000'],['a2000','A la 2000'],['i93','I-93 posades'],['s51','S-51 agotados intentos'],['rea','REA'],['ps','ParcelShop (I-96)'],['det','Deteriorats'],['ft','FALTA DE TIEMPO'],['fut','FPE futura'],['sol','Solucions d avui'],['sinfOk','Sin inf. corregits al pas final (I-93)'],['ant','Fulles de dies anteriors revisades']];
+const LB=[['sinf','SIN INF. FPE AVUI (penalitzen!)'],['noLiq','FULLES R NO LIQUIDADES (fer-ho a ma)'],['liq','Fulles R liquidades'],['ps999','PARCEL SHOP encallats a la 999'],['exc','A revisar'],['sos','Sospitosos entregats (incidentats igualment, revisar)'],['exp2','Express 10:30/14h: 2 ausentes mateix dia (sense S-51)'],['reaP','REA / agotados intentos (no tocats)'],['pick','Pickups (no tocats)'],['eco','Economy: S-51 agotados intentos'],['err','ERRORS'],['dsol','Sol.licitud devolucio (AVIS)'],['resR','Queden a fulles R'],['rAnt','Fulles R de dies anteriors (no entregats -> 1000/2000)'],['pas','FPE passada sense dades noves'],['parc','Parcials / falten bultos'],['elim','Eliminats de reparto'],['a1000','A la 1000'],['a2000','A la 2000'],['i93','I-93 posades'],['s51','S-51 agotados intentos'],['rea','REA'],['ps','ParcelShop (I-96)'],['det','Deteriorats'],['ft','FALTA DE TIEMPO'],['fut','FPE futura'],['sol','Solucions d avui'],['sinfOk','Sin inf. corregits al pas final (I-93)'],['ant','Fulles de dies anteriors revisades']];
 const es=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 let txt='TANCAMENT 909 '+(S.dry?'(SIMULACIO) ':'')+(res.t0||'')+'\n';let h='';for(const [k,t] of LB){const a=res[k];if(!Array.isArray(a)||!a.length)continue;txt+='\n'+t+' ('+a.length+'):\n'+a.join('\n')+'\n';h+='<div style="margin-top:10px"><b>'+es(t)+' ('+a.length+')</b>'+a.map(v=>'<div style="padding:1px 0;font-family:Consolas,monospace;font-size:12px">'+es(v)+'</div>').join('')+'</div>';}
 document.getElementById('tanc909l')?.remove();const d=document.createElement('div');d.id='tanc909l';d.style.cssText='position:fixed;right:300px;bottom:14px;z-index:99999;background:#fff;color:#1c1c1c;padding:12px 14px;border-radius:10px;font:13px/1.4 Arial,sans-serif;box-shadow:0 3px 12px #0006;width:420px;max-height:80vh;overflow-y:auto;text-align:left';
