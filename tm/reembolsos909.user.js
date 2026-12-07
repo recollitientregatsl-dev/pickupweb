@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reembolsos 909
 // @namespace    recollit-entregat-909
-// @version      1.0.3
+// @version      1.0.4
 // @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos i ports deguts dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
 // @match        https://atlas.gls-spain.es/delivery/*
 // @match        https://atlas.gls-spain.es/Delivery/*
@@ -41,6 +41,7 @@
   const desDe = () => GM_getValue('desDe', DES_DE_DEFECTE);
 
   function csv(text) {
+    text = String(text || '');
     const rows = []; let row = [], f = '', q = false;
     for (let i = 0; i < text.length; i++) {
       const c = text[i];
@@ -54,12 +55,32 @@
     return rows;
   }
 
-  function gmGet(url) {
+  function gmGet1(url) {
     return new Promise((ok, ko) => GM_xmlhttpRequest({
-      method: 'GET', url, anonymous: false,
-      onload: r => (r.status === 200 && !/^\s*<!DOCTYPE|<html/i.test(r.responseText)) ? ok(r.responseText) : ko(new Error('Caixa no accessible (' + r.status + ')')),
-      onerror: () => ko(new Error('Caixa no accessible')),
+      method: 'GET', url, anonymous: false, responseType: 'text',
+      onload: r => {
+        const t = typeof r.responseText === 'string' ? r.responseText : (typeof r.response === 'string' ? r.response : '');
+        if (r.status !== 200) return ko(new Error('estat ' + r.status));
+        if (!t) return ko(new Error('resposta buida'));
+        if (/^\s*<!DOCTYPE|<html/i.test(t)) return ko(new Error('Google demana iniciar sessió'));
+        ok(t);
+      },
+      onerror: r => ko(new Error('error de xarxa' + (r && r.error ? ' (' + r.error + ')' : ''))),
+      ontimeout: () => ko(new Error('temps esgotat')),
+      timeout: 30000,
     }));
+  }
+
+  // Prova l'exportació CSV i, si falla, la via gviz del mateix full
+  async function gmGet(url) {
+    try { return await gmGet1(url); }
+    catch (e1) {
+      const m = url.match(/\/d\/([^/]+)\/export\?format=csv&gid=(\d+)(?:&range=([A-Z0-9:]+))?/);
+      if (!m) throw new Error('Caixa no accessible: ' + e1.message);
+      const alt = 'https://docs.google.com/spreadsheets/d/' + m[1] + '/gviz/tq?tqx=out:csv&gid=' + m[2] + (m[3] ? '&range=' + m[3] : '');
+      try { return await gmGet1(alt); }
+      catch (e2) { throw new Error('Caixa no accessible: ' + e1.message + ' / ' + e2.message); }
+    }
   }
 
   /* ---------- Atlas ---------- */
