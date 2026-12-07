@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Propers 909
 // @namespace    recollit-entregat-909
-// @version      1.8.3
+// @version      1.8.4
 // @description  Botó "Revisar propers" a Control de Entregas: amb la fulla d'un repartidor oberta, mostra els enviaments sense assignar (Sin asignar, 999 i 1000) que són a prop de les seves parades i permet assignar-los a la fulla. Només llista enviaments segurs: puntejats a la nau (EN DELEGACION DESTINO), no derivats a ParcelShop, FPE vençuda de 7 dies com a màxim; amb incidència només si es pot tornar a intentar (no adreça incorrecta, falten dades, no accepta...), és anterior a la FPE i la FPE és avui o futura (es comprova al seguiment d'Atlas). Agència 909.
 // @match        https://atlas.gls-spain.es/delivery/*
 // @match        https://atlas.gls-spain.es/Delivery/*
@@ -123,6 +123,17 @@
     const val = f => { try { return s[f] ? s[f]() : ''; } catch (e) { return ''; } };
     return { codi: String(s.SheetCode()), place: String(val('PlaceCode') || 909), rep: Number(val('DealerCode')) || 0, nom: String(val('Dealer') || '') };
   }
+  // fulles troncals (999, 1000, 2000, estanteries, NAU 10...): no són d'un repartidor
+  const esTroncal = f => !f.rep || f.rep === 10 || f.rep >= 100;
+  function etiqueta(f) {
+    if (!f) return { txt: '🔎 Revisar propers', ko: false };
+    if (esTroncal(f)) return { txt: '⚠️ Selecciona la fulla d\'un repartidor (ara: ' + (f.nom || f.codi) + ')', ko: true };
+    return { txt: '🔎 Revisar propers · R' + f.rep + (f.nom ? ' · ' + f.nom : ''), ko: false };
+  }
+  function pintaBoto() {
+    const bb = document.getElementById('p909b'); if (!bb) return;
+    const e = etiqueta(fullaOberta()); bb.textContent = e.txt; bb.classList.toggle('ko', e.ko);
+  }
   async function detall(codi, place) {
     const r = await fetch('/Delivery/GetSheetDetails?SheetCode=' + encodeURIComponent(codi) + '&PlaceCode=' + encodeURIComponent(place) + '&quality=', { credentials: 'include' });
     const j = await r.json();
@@ -143,6 +154,7 @@
   async function revisa() {
     const f = fullaOberta();
     if (!f) { estat = { msg: 'Primer obre la fulla de reparto del repartidor.' }; pinta(); return; }
+    if (esTroncal(f)) { estat = { msg: 'La fulla seleccionada (' + (f.nom || f.codi) + ') no és d\'un repartidor. Clica la fulla del repartidor (R1, R2…) i torna-ho a provar.' }; pinta(); return; }
     estat = { msg: 'Llegint la fulla ' + f.codi + ' i els enviaments sense assignar…', fulla: f }; pinta();
     try {
       const meus = await detall(f.codi, f.place);
@@ -251,6 +263,7 @@
   let estat = {}, enMarxa = false, obert = false;
   const CSS = `
   #p909b{position:fixed;left:420px;top:5px;z-index:2147483000;background:#0b3d91;color:#fff;border:0;border-radius:8px;padding:6px 12px;font:700 13px system-ui,Arial;box-shadow:0 2px 8px rgba(0,0,0,.3);cursor:pointer}
+  #p909b.ko{background:#c0392b}
   #p909{position:fixed;left:420px;top:46px;z-index:2147483000;width:420px;max-width:calc(100vw - 20px);max-height:70vh;display:flex;flex-direction:column;background:#fff;color:#14213a;border:1px solid #c9d2e0;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:12px/1.35 system-ui,Arial;text-align:left}
   #p909 *{box-sizing:border-box;font-family:inherit}
   #p909 .hd{display:flex;gap:6px;align-items:center;padding:5px 8px;background:#0b3d91;color:#fff;border-radius:8px 8px 0 0}
@@ -290,8 +303,7 @@
     w.querySelector('.cos').innerHTML = h || '<div class="res">Obre la fulla del repartidor i prem «Revisar propers».</div>';
     const b = w.querySelector('#p909tots'); if (b) b.onclick = () => assigna(pend.filter(x => !x.estat));
     w.querySelectorAll('button[data-e]').forEach(x => { x.onclick = () => { const i = it.find(y => y.exp === x.dataset.e); if (i) assigna([i]); }; });
-    const bb = document.getElementById('p909b');
-    if (bb) bb.textContent = '🔎 Revisar propers' + (f ? ' · ' + (f.nom || f.codi) : '');
+    pintaBoto();
   }
 
   function munta() {
@@ -308,7 +320,7 @@
     const placa = () => { const t = document.querySelector('#headerAtlas h1'); const tr = t ? t.getBoundingClientRect().right : 0; const x = tr > 0 ? Math.round(tr) + 24 : 420; b.style.left = x + 'px'; w.style.left = Math.min(x, Math.max(10, innerWidth - 440)) + 'px'; };
     placa(); addEventListener('resize', placa); setTimeout(placa, 1500);
     enllaca(); pinta();
-    setInterval(() => { placa(); if (!enMarxa) { const bb = document.getElementById('p909b'); const f = fullaOberta(); if (bb) bb.textContent = '🔎 Revisar propers' + (f ? ' · ' + (f.nom || f.codi) : ''); } }, 3000);
+    setInterval(() => { placa(); if (!enMarxa) pintaBoto(); }, 3000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', munta); else munta();
 })();
