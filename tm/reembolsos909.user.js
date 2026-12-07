@@ -1,0 +1,244 @@
+// ==UserScript==
+// @name         Reembolsos 909
+// @namespace    recollit-entregat-909
+// @version      1.0.0
+// @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
+// @match        https://atlas.gls-spain.es/delivery/*
+// @match        https://atlas.gls-spain.es/Delivery/*
+// @updateURL    https://pickuppointandorra.com/tm/reembolsos909.user.js
+// @downloadURL  https://pickuppointandorra.com/tm/reembolsos909.user.js
+// @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @connect      docs.google.com
+// @connect      googleusercontent.com
+// @connect      *.googleusercontent.com
+// @run-at       document-idle
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  const PLACE = '909';
+  const CAIXA_ID = '13h_Cio0r765A8yXGMzpVlAR9ePxz69tV6dLBUV38bXI';
+  const GID_CAIXA = '829977474';
+  const GID_REGISTRE = '1559955212';
+  const HORA_INI = 9, HORA_FI = 20;          // revisió automàtica entre aquestes hores
+  const CADA_MS = 60 * 60 * 1000;            // cada hora
+  const DES_DE_DEFECTE = '04/12/2026';
+
+  /* ---------- utilitats ---------- */
+  const pad = n => String(n).padStart(2, '0');
+  const fmtD = d => pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
+  const parseD = s => { const m = String(s || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
+  const keyD = d => d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate());
+  const eur = n => (Math.round(n * 100) / 100).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+  const num = s => {
+    let t = String(s == null ? '' : s).replace(/[€\s]/g, '');
+    if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');
+    const n = parseFloat(t); return isNaN(n) ? 0 : n;
+  };
+  const desDe = () => GM_getValue('desDe', DES_DE_DEFECTE);
+
+  function csv(text) {
+    const rows = []; let row = [], f = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { row.push(f); f = ''; }
+      else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
+      else if (c !== '\r') f += c;
+    }
+    if (f !== '' || row.length) { row.push(f); rows.push(row); }
+    return rows;
+  }
+
+  function gmGet(url) {
+    return new Promise((ok, ko) => GM_xmlhttpRequest({
+      method: 'GET', url, anonymous: false,
+      onload: r => (r.status === 200 && !/^\s*<!DOCTYPE|<html/i.test(r.responseText)) ? ok(r.responseText) : ko(new Error('Caixa no accessible (' + r.status + ')')),
+      onerror: () => ko(new Error('Caixa no accessible')),
+    }));
+  }
+
+  /* ---------- Atlas ---------- */
+  function token() {
+    const i = document.querySelector('input[name=__RequestVerificationToken]');
+    if (!i) throw new Error('Obre Control de Entregas');
+    return i.value;
+  }
+
+  async function fulles(since, until) {
+    const p = new URLSearchParams();
+    const f = { since, until, open: true, closed: true, Settled: true, real: true, logical: false, zone: false, quality: '', groupByDelivery: false, groupByDate: false };
+    for (const k in f) p.append('filters[' + k + ']', f[k]);
+    p.append('__RequestVerificationToken', token());
+    const r = await fetch('/Delivery/GetSummarySheets', {
+      method: 'POST', body: p, credentials: 'include',
+      headers: { 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+    });
+    const j = await r.json();
+    return ((j.Data && j.Data.List) || []).filter(x => x.Type === 'R' && x.SheetCode);
+  }
+
+  async function detall(sheet) {
+    const r = await fetch('/Delivery/GetSheetDetails?SheetCode=' + sheet + '&PlaceCode=' + PLACE + '&quality=', {
+      credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    });
+    const j = await r.json();
+    return j.data || [];
+  }
+
+  /* ---------- Caixa (només lectura) ---------- */
+  const reRep = s => {
+    const t = String(s || '').toUpperCase();
+    const m = t.match(/REPARTIDOR\s*0?(\d{1,2})\b/) || t.match(/(?:^|[^A-Z0-9])R\s?0?(\d{1,2})(?![0-9])/);
+    return m ? +m[1] : null;
+  };
+
+  async function pagamentsCaixa(ini) {
+    const base = 'https://docs.google.com/spreadsheets/d/' + CAIXA_ID + '/export?format=csv&gid=';
+    const [tCx, tRg] = await Promise.all([gmGet(base + GID_CAIXA + '&range=B10:H309'), gmGet(base + GID_REGISTRE)]);
+    const vist = new Set(), out = [];
+    const afegeix = (numMov, fecha, esc, exp, desc, imp) => {
+      if (!/REEMBO/i.test(desc)) return;
+      if (/^\s*\d{8,}\s*$/.test(esc)) return;                // escaneig d'un enviament: no és un repartidor
+      const r = reRep(esc + ' ' + exp); if (!r) return;
+      const d = parseD(fecha); if (!d || d < ini) return;
+      const k = numMov || (fecha + esc + imp); if (vist.has(k)) return; vist.add(k);
+      out.push({ r, d, imp: num(imp), numMov, fecha, text: (esc + ' ' + exp).trim() });
+    };
+    csv(tCx).forEach(f => afegeix(f[0], f[1], f[2], f[3], f[4], f[6]));          // B..H
+    csv(tRg).forEach(f => { if (parseD(f[1])) afegeix(f[3], f[4] || f[1], f[5], f[6], f[7], f[9]); }); // A..K
+    return out;
+  }
+
+  /* ---------- revisió ---------- */
+  async function revisar() {
+    estat('Revisant…');
+    const ini = parseD(desDe()); const avui = new Date();
+    const llista = await fulles(fmtD(ini), fmtD(avui));
+    const reps = {};
+    const R = n => (reps[n] = reps[n] || { r: n, cobrat: 0, pendent: 0, pagat: 0, dies: {}, exps: [], pags: [] });
+    for (const s of llista) {
+      if (!(s.Refund > 0)) continue;
+      const dl = new Date(+String(s.DateList).match(/\d+/)[0]);
+      const dia = fmtD(dl);
+      const rows = await detall(s.SheetCode);
+      rows.filter(x => x.Refund > 0).forEach(x => {
+        const o = R(+s.DealerCode);
+        if (+x.CodEstado === 7) {
+          o.cobrat += x.Refund;
+          o.dies[dia] = o.dies[dia] || { cobrat: 0, pagat: 0 }; o.dies[dia].cobrat += x.Refund;
+          o.exps.push({ exp: String(x.CodExp), imp: x.Refund, dia });
+        } else if (keyD(dl) === keyD(avui)) {
+          o.pendent += x.Refund;
+        }
+      });
+    }
+    const pags = await pagamentsCaixa(ini);
+    pags.forEach(p => {
+      const o = R(p.r), dia = fmtD(p.d);
+      o.pagat += p.imp; o.pags.push(p);
+      o.dies[dia] = o.dies[dia] || { cobrat: 0, pagat: 0 }; o.dies[dia].pagat += p.imp;
+    });
+    const res = { quan: Date.now(), desDe: desDe(), reps: Object.values(reps).sort((a, b) => a.r - b.r) };
+    GM_setValue('resultat', JSON.stringify(res));
+    pinta(res);
+    return res;
+  }
+
+  /* ---------- panell ---------- */
+  let panell, cos, peu;
+  function crea() {
+    panell = document.createElement('div');
+    panell.id = 'reemb909';
+    panell.style.cssText = 'position:fixed;left:60px;bottom:12px;z-index:99998;width:360px;background:#fff;border:2px solid #1F3864;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.25);font:12px Arial,sans-serif;color:#222';
+    panell.innerHTML =
+      '<div style="background:#1F3864;color:#fff;padding:6px 8px;display:flex;align-items:center;gap:6px;border-radius:5px 5px 0 0">' +
+      '<b style="flex:1">💶 Reembolsos 909</b>' +
+      '<span style="font-size:11px">des de</span><input id="r9desde" style="width:78px;font-size:11px;padding:1px 3px">' +
+      '<button id="r9act" title="Actualitzar ara" style="cursor:pointer;border:0;border-radius:3px;padding:2px 6px">⟳</button>' +
+      '<button id="r9min" title="Amagar" style="cursor:pointer;border:0;border-radius:3px;padding:2px 6px">–</button></div>' +
+      '<div id="r9cos" style="max-height:380px;overflow:auto;padding:6px 8px"></div>' +
+      '<div id="r9peu" style="padding:4px 8px;color:#777;font-size:11px;border-top:1px solid #eee"></div>';
+    document.body.appendChild(panell);
+    cos = panell.querySelector('#r9cos'); peu = panell.querySelector('#r9peu');
+    const inp = panell.querySelector('#r9desde'); inp.value = desDe();
+    inp.addEventListener('change', () => { if (parseD(inp.value)) { GM_setValue('desDe', fmtD(parseD(inp.value))); executa(true); } else inp.value = desDe(); });
+    panell.querySelector('#r9act').onclick = () => executa(true);
+    panell.querySelector('#r9min').onclick = () => {
+      const amaga = cos.style.display !== 'none';
+      cos.style.display = peu.style.display = amaga ? 'none' : '';
+      GM_setValue('minimitzat', amaga);
+    };
+    if (GM_getValue('minimitzat', false)) cos.style.display = peu.style.display = 'none';
+  }
+
+  function estat(t) { if (peu) peu.textContent = t; }
+
+  function pinta(res) {
+    if (!cos) return;
+    if (!res || !res.reps.length) { cos.innerHTML = '<i>Cap reembors des del ' + (res ? res.desDe : desDe()) + '.</i>'; }
+    else {
+      let h = '<table style="width:100%;border-collapse:collapse"><tr style="text-align:right;color:#555">' +
+        '<th style="text-align:left">Rep.</th><th>Cobrat Atlas</th><th>Caixa</th><th>Falta</th></tr>';
+      res.reps.forEach(o => {
+        const falta = Math.round((o.cobrat - o.pagat) * 100) / 100;
+        const col = falta > 0.009 ? '#c62828' : falta < -0.009 ? '#ef6c00' : '#2e7d32';
+        h += '<tr data-r="' + o.r + '" style="cursor:pointer;border-top:1px solid #eee;text-align:right">' +
+          '<td style="text-align:left;padding:3px 0"><b>R' + o.r + '</b>' + (o.pendent > 0 ? ' <span title="Reembolsos encara en ruta avui" style="color:#888;font-size:10px">(+' + eur(o.pendent) + ' en ruta)</span>' : '') + '</td>' +
+          '<td>' + eur(o.cobrat) + '</td><td>' + eur(o.pagat) + '</td>' +
+          '<td style="color:' + col + ';font-weight:bold">' + (Math.abs(falta) < 0.01 ? '✔' : (falta > 0 ? eur(falta) : '+' + eur(-falta))) + '</td></tr>' +
+          '<tr class="r9det" data-d="' + o.r + '" style="display:none"><td colspan="4" style="padding:4px 0 8px;color:#444;font-size:11px">' + detallHtml(o) + '</td></tr>';
+      });
+      h += '</table><div style="margin-top:6px;color:#777;font-size:11px">Vermell = falta anotar a caixa · Taronja = anotat de més. Clica un repartidor per veure el detall.</div>';
+      cos.innerHTML = h;
+      cos.querySelectorAll('tr[data-r]').forEach(tr => tr.onclick = () => {
+        const d = cos.querySelector('tr[data-d="' + tr.dataset.r + '"]'); d.style.display = d.style.display === 'none' ? '' : 'none';
+      });
+    }
+    if (!res) { estat('Pendent de la primera revisió'); return; }
+    estat('Actualitzat ' + new Date(res.quan).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) + ' · es revisa sol cada hora (' + HORA_INI + '-' + HORA_FI + ' h)');
+  }
+
+  function detallHtml(o) {
+    const dies = Object.keys(o.dies).sort((a, b) => keyD(parseD(a)) - keyD(parseD(b)));
+    let h = dies.map(d => {
+      const x = o.dies[d], f = Math.round((x.cobrat - x.pagat) * 100) / 100;
+      return '<div><b>' + d + '</b>: cobrat ' + eur(x.cobrat) + ' · caixa ' + eur(x.pagat) + (Math.abs(f) >= 0.01 ? ' · <span style="color:' + (f > 0 ? '#c62828' : '#ef6c00') + '">' + (f > 0 ? 'falta ' : 'de més ') + eur(Math.abs(f)) + '</span>' : '') + '</div>';
+    }).join('');
+    if (o.exps.length) h += '<div style="margin-top:4px">Entregats amb reembors:<br>' + o.exps.map(e => e.exp + ' · ' + eur(e.imp) + ' (' + e.dia + ')').join('<br>') + '</div>';
+    if (o.pags.length) h += '<div style="margin-top:4px">Anotat a caixa:<br>' + o.pags.map(p => (p.numMov || '') + ' · ' + p.fecha + ' · ' + eur(p.imp)).join('<br>') + '</div>';
+    return h;
+  }
+
+  /* ---------- programació ---------- */
+  let enMarxa = false;
+  async function executa(forcat) {
+    if (enMarxa) return;
+    const ara = new Date(), h = ara.getHours();
+    if (!forcat) {
+      if (h < HORA_INI || h >= HORA_FI) return;
+      if (Date.now() - GM_getValue('darrera', 0) < CADA_MS - 5 * 60 * 1000) return;
+    }
+    enMarxa = true; GM_setValue('darrera', Date.now());     // evita que dues pestanyes ho facin alhora
+    try { await revisar(); }
+    catch (e) { estat('⚠ ' + e.message); }
+    finally { enMarxa = false; }
+  }
+
+  function inicia() {
+    if (!document.querySelector('input[name=__RequestVerificationToken]')) return;
+    crea();
+    try { pinta(JSON.parse(GM_getValue('resultat', 'null'))); } catch (e) { pinta(null); }
+    executa(false);
+    setInterval(() => {
+      try { const r = JSON.parse(GM_getValue('resultat', 'null')); if (r && !enMarxa) pinta(r); } catch (e) {}
+      executa(false);
+    }, 60 * 1000);
+  }
+
+  inicia();
+})();
