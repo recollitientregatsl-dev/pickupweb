@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tancament 909 (boto Atlas)
 // @namespace    recollit-entregat-909
-// @version      1.38
+// @version      1.38.1
 // @description  Tancament diari Atlas agencia 909: boto Executar/Simular
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
@@ -11,7 +11,7 @@
 // ==/UserScript==
 
 const TANC909=function(){
-const S=window.TANC={v:'1.38',res:null,step:'',running:false,done:new Set()};
+const S=window.TANC={v:'1.38.1',res:null,step:'',running:false,done:new Set()};
 const sl=ms=>new Promise(r=>setTimeout(r,ms));
 const z=n=>String(n).padStart(2,'0');
 const avui=()=>{const d=new Date();return z(d.getDate())+'/'+z(d.getMonth()+1)+'/'+d.getFullYear();};
@@ -56,7 +56,9 @@ async function assign(e,rep){const r=await rw(e);if(!r)return 'NO TROBAT';if(S.d
 const i=document.getElementById('nr-asigrep');i.focus();i.value=rep;jQuery(i).trigger(jQuery.Event('keyup',{keyCode:48,which:48})).trigger('change');await sl(300);jQuery(i.parentElement.querySelector('.input-group-addon')).trigger('click');await sl(2500);return /correctamente/.test(toast())?'OK':'ERR';}
 const modal=()=>!!document.getElementById('ni-incidenceType')?.offsetParent;
 const dmy=d=>z(d.getDate())+'/'+z(d.getMonth()+1)+'/'+d.getFullYear();
-const nextWD=()=>{const d=new Date();do d.setDate(d.getDate()+1);while(d.getDay()===0||d.getDay()===6);return dmy(d);};
+// Festius sense repartiment (nacionals + Catalunya). Afegir-hi els locals de La Seu quan es coneguin.
+const FESTIUS=new Set(['08/12/2026','25/12/2026','26/12/2026','01/01/2027','06/01/2027','26/03/2027','29/03/2027','01/05/2027','24/06/2027','15/08/2027','11/09/2027','12/10/2027','01/11/2027','06/12/2027','08/12/2027','25/12/2027','26/12/2027']);
+const nextWD=()=>{const d=new Date();do d.setDate(d.getDate()+1);while(d.getDay()===0||d.getDay()===6||FESTIUS.has(dmy(d)));return dmy(d);};
 async function psol(sol,dt){const v=window.my&&my.vmincidence;let req=false;for(let t=0;t<8;t++){req=!!(v&&v.requiresProvidedSolution&&v.requiresProvidedSolution())||!!document.getElementById('ni-providedSolution')?.offsetParent;if(req)break;await sl(200);}if(!req)return true;sol=sol||51;const ps=document.getElementById('ni-providedSolution');if(v&&v.providedSolutionId)v.providedSolutionId(sol);if(ps){ps.value=String(sol);jQuery(ps).trigger('change');}await sl(400);if(sol===50){const ds=dt||nextWD();const di=document.getElementById('ni-providedDeliveryDate');try{const pk=jQuery('#providedDeliveryDate').data('DateTimePicker');if(pk&&window.moment)pk.date(moment(ds,'DD/MM/YYYY'));}catch(e){}if(di){di.value=ds;jQuery(di).trigger('change');}await sl(300);if(!di||di.value!==ds)return false;}return v&&v.providedSolutionId?v.providedSolutionId()===sol:true;}
 async function grab(e,code,obs,inc,sol,dt){const r=await rw(e);if(!r)return 'NO TROBAT';if(inc&&parcAvui(e,r.cells[20].innerText,r.cells[21]&&r.cells[21].innerText))return 'PARCIAL';if(S.dry)return 'OK';await sel(r);
 const a=[...document.querySelectorAll('a')].find(a=>/^\s*Incidencias\s*$/.test(a.innerText));if(!a)return 'NO MENU';a.click();for(let t=0;t<15&&!modal();t++)await sl(400);if(!modal())return 'NO MODAL';await sl(400);
