@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reembolsos 909
 // @namespace    recollit-entregat-909
-// @version      1.0.1
+// @version      1.0.2
 // @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
 // @match        https://atlas.gls-spain.es/delivery/*
 // @match        https://atlas.gls-spain.es/Delivery/*
@@ -154,13 +154,13 @@
   function crea() {
     panell = document.createElement('div');
     panell.id = 'reemb909';
-    panell.style.cssText = 'position:fixed;left:60px;bottom:12px;z-index:99998;width:360px;background:#fff;border:2px solid #1F3864;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.25);font:12px Arial,sans-serif;color:#222';
+    panell.style.cssText = 'position:fixed;left:60px;bottom:12px;z-index:99998;width:390px;background:#fff;border:2px solid #1F3864;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.25);font:12px Arial,sans-serif;color:#222';
     panell.innerHTML =
       '<div style="background:#1F3864;color:#fff;padding:6px 8px;display:flex;align-items:center;gap:6px;border-radius:5px 5px 0 0">' +
       '<b style="flex:1">💶 Reembolsos 909</b>' +
-      '<span style="font-size:11px">des de</span><input id="r9desde" style="width:78px;font-size:11px;padding:1px 3px">' +
-      '<button id="r9act" title="Actualitzar ara" style="cursor:pointer;border:0;border-radius:3px;padding:2px 6px">⟳</button>' +
-      '<button id="r9min" title="Amagar" style="cursor:pointer;border:0;border-radius:3px;padding:2px 6px">–</button></div>' +
+      '<span style="font-size:11px">des de</span><input id="r9desde" title="Data des de la qual es compten els reembolsos" style="width:78px;font-size:11px;padding:1px 3px;color:#222;background:#fff;border:0;border-radius:3px">' +
+      '<button id="r9act" title="Actualitzar ara" style="cursor:pointer;border:0;border-radius:3px;padding:2px 6px;background:#fff;color:#1F3864;font-weight:bold">⟳ Actualitzar</button>' +
+      '<button id="r9min" title="Amagar / mostrar" style="cursor:pointer;border:0;border-radius:3px;padding:2px 8px;background:#fff;color:#1F3864;font-weight:bold">–</button></div>' +
       '<div id="r9cos" style="max-height:380px;overflow:auto;padding:6px 8px"></div>' +
       '<div id="r9peu" style="padding:4px 8px;color:#777;font-size:11px;border-top:1px solid #eee"></div>';
     document.body.appendChild(panell);
@@ -200,7 +200,7 @@
       });
     }
     if (!res) { estat('Pendent de la primera revisió'); return; }
-    estat('Actualitzat ' + new Date(res.quan).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) + ' · es revisa sol cada hora (' + HORA_INI + '-' + HORA_FI + ' h)');
+    estat('Actualitzat ' + new Date(res.quan).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) + ' · es revisa sol cada hora (' + HORA_INI + '-' + HORA_FI + ' h) · v' + GM_info.script.version);
   }
 
   function detallHtml(o) {
