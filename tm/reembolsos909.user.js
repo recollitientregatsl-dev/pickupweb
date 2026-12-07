@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Reembolsos 909
 // @namespace    recollit-entregat-909
-// @version      1.0.2
-// @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
+// @version      1.0.3
+// @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos i ports deguts dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
 // @match        https://atlas.gls-spain.es/delivery/*
 // @match        https://atlas.gls-spain.es/Delivery/*
 // @updateURL    https://pickuppointandorra.com/tm/reembolsos909.user.js
@@ -102,7 +102,7 @@
     const [tCx, tRg] = await Promise.all([gmGet(base + GID_CAIXA + '&range=B10:H309'), gmGet(base + GID_REGISTRE)]);
     const vist = new Set(), out = [];
     const afegeix = (numMov, fecha, esc, exp, desc, imp) => {
-      if (!/REEMBO/i.test(desc)) return;
+      if (!/REEMBO|PORTS?\s*DEGUT/i.test(desc)) return;
       if (/^\s*\d{8,}\s*$/.test(esc)) return;                // escaneig d'un enviament: no és un repartidor
       const r = reRep(esc + ' ' + exp); if (!r) return;
       const d = parseD(fecha); if (!d || d < ini) return;
@@ -122,18 +122,20 @@
     const reps = {};
     const R = n => (reps[n] = reps[n] || { r: n, cobrat: 0, pendent: 0, pagat: 0, dies: {}, exps: [], pags: [] });
     for (const s of llista) {
-      if (!(s.Refund > 0)) continue;
+      if (!(s.Refund > 0 || s.Due > 0)) continue;
       const dl = new Date(+String(s.DateList).match(/\d+/)[0]);
       const dia = fmtD(dl);
       const rows = await detall(s.SheetCode);
-      rows.filter(x => x.Refund > 0).forEach(x => {
+      rows.forEach(x => {
+        const reemb = +x.Refund || 0, deg = +x.Due || 0, imp = reemb + deg;   // ports deguts = com un reembors
+        if (!(imp > 0)) return;
         const o = R(+s.DealerCode);
         if (+x.CodEstado === 7) {
-          o.cobrat += x.Refund;
-          o.dies[dia] = o.dies[dia] || { cobrat: 0, pagat: 0 }; o.dies[dia].cobrat += x.Refund;
-          o.exps.push({ exp: String(x.CodExp), imp: x.Refund, dia });
+          o.cobrat += imp;
+          o.dies[dia] = o.dies[dia] || { cobrat: 0, pagat: 0 }; o.dies[dia].cobrat += imp;
+          o.exps.push({ exp: String(x.CodExp), imp, deg, dia });
         } else if (keyD(dl) === keyD(avui)) {
-          o.pendent += x.Refund;
+          o.pendent += imp;
         }
       });
     }
@@ -209,7 +211,7 @@
       const x = o.dies[d], f = Math.round((x.cobrat - x.pagat) * 100) / 100;
       return '<div><b>' + d + '</b>: cobrat ' + eur(x.cobrat) + ' · caixa ' + eur(x.pagat) + (Math.abs(f) >= 0.01 ? ' · <span style="color:' + (f > 0 ? '#c62828' : '#ef6c00') + '">' + (f > 0 ? 'falta ' : 'de més ') + eur(Math.abs(f)) + '</span>' : '') + '</div>';
     }).join('');
-    if (o.exps.length) h += '<div style="margin-top:4px">Entregats amb reembors:<br>' + o.exps.map(e => e.exp + ' · ' + eur(e.imp) + ' (' + e.dia + ')').join('<br>') + '</div>';
+    if (o.exps.length) h += '<div style="margin-top:4px">Entregats amb reembors / ports deguts:<br>' + o.exps.map(e => e.exp + ' · ' + eur(e.imp) + (e.deg > 0 ? ' (ports deguts ' + eur(e.deg) + ')' : '') + ' · ' + e.dia).join('<br>') + '</div>';
     if (o.pags.length) h += '<div style="margin-top:4px">Anotat a caixa:<br>' + o.pags.map(p => (p.numMov || '') + ' · ' + p.fecha + ' · ' + eur(p.imp)).join('<br>') + '</div>';
     return h;
   }
