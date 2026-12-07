@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reembolsos 909
 // @namespace    recollit-entregat-909
-// @version      1.0.0
+// @version      1.0.1
 // @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
 // @match        https://atlas.gls-spain.es/delivery/*
 // @match        https://atlas.gls-spain.es/Delivery/*
@@ -93,7 +93,7 @@
   /* ---------- Caixa (només lectura) ---------- */
   const reRep = s => {
     const t = String(s || '').toUpperCase();
-    const m = t.match(/REPARTIDOR\s*0?(\d{1,2})\b/) || t.match(/(?:^|[^A-Z0-9])R\s?0?(\d{1,2})(?![0-9])/);
+    const m = t.match(/REPARTIDOR\s*0?(\d{1,2})\b/) || t.match(/(?:^|[^A-Z0-9])R(?:TOR|TO|TR|T)?\s?0?(\d{1,2})(?![0-9])/)   // R6, RT6, RTR6, RTO2, RTOR7;
     return m ? +m[1] : null;
   };
 
