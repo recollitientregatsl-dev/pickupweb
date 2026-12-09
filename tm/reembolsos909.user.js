@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reembolsos 909
 // @namespace    recollit-entregat-909
-// @version      1.0.6
+// @version      1.0.7
 // @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos i ports deguts dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
 // @match        https://atlas.gls-spain.es/delivery/*
 // @match        https://atlas.gls-spain.es/Delivery/*
@@ -28,6 +28,11 @@
   const HORA_INI = 9, HORA_FI = 20;          // revisió automàtica entre aquestes hores
   const CADA_MS = 60 * 60 * 1000;            // cada hora
   const DES_DE_DEFECTE = '04/12/2026';
+  // Pont de lectura de la Caixa (Apps Script del full, s'executa com el propietari): funciona des de qualsevol PC
+  // sense dependre del compte de Google obert a Chrome. Si està buit, es fa servir l'exportació CSV d'abans.
+  const CAIXA_WEBAPP = 'https://script.google.com/macros/s/AKfycbwSJSPDGINwTPyBofMvpmPMBOkZSQnVmxMO3CUT65tTQ-d7rNYpcHtx7Q5-m-GyMlc/exec';   // URL /exec del desplegament "Aplicació web"
+  // La clau NO va al codi (és públic): es desa a cada PC amb el botó 🔑 del panell
+  const clauCaixa = () => GM_getValue('caixaClau', '');
 
   /* ---------- utilitats ---------- */
   const pad = n => String(n).padStart(2, '0');
@@ -63,7 +68,7 @@
       onload: r => {
         const t = typeof r.responseText === 'string' ? r.responseText : (typeof r.response === 'string' ? r.response : '');
         if (r.status !== 200) return ko(new Error('estat ' + r.status));
-        if (!t) return ko(new Error('resposta buida'));
+        if (!t) return ko(new Error('resposta buida' + (r.finalUrl && r.finalUrl !== url ? ' (redirigit a ' + String(r.finalUrl).split('/')[2] + ')' : '')));
         if (/^\s*<!DOCTYPE|<html/i.test(t)) return ko(new Error('Google demana iniciar sessió'));
         ok(t);
       },
@@ -120,9 +125,22 @@
     return m ? +m[1] : null;
   };
 
-  async function pagamentsCaixa(ini) {
+  async function llegirCaixa() {
+    if (CAIXA_WEBAPP) {
+      if (!clauCaixa()) throw new Error('falta la clau en aquest PC: prem 🔑 i enganxa-la');
+      let j;
+      try { j = JSON.parse(await gmGet1(CAIXA_WEBAPP + '?k=' + encodeURIComponent(clauCaixa()) + '&t=' + Date.now())); }
+      catch (e) { throw new Error('Caixa no accessible (pont): ' + e.message); }
+      if (!j || j.error) throw new Error('Caixa no accessible (pont): ' + (j && j.error || 'resposta invàlida'));
+      return [j.caixa || [], j.registre || []];
+    }
     const base = 'https://docs.google.com/spreadsheets/d/' + CAIXA_ID + '/export?format=csv&gid=';
     const [tCx, tRg] = await Promise.all([gmGet(base + GID_CAIXA + '&range=B10:H309'), gmGet(base + GID_REGISTRE)]);
+    return [csv(tCx), csv(tRg)];
+  }
+
+  async function pagamentsCaixa(ini) {
+    const [fCx, fRg] = await llegirCaixa();
     const vist = new Set(), out = [];
     const afegeix = (numMov, fecha, esc, exp, desc, imp) => {
       if (!/REEMBO|PORTS?\s*DEGUT/i.test(desc)) return;
@@ -132,8 +150,8 @@
       const k = numMov || (fecha + esc + imp); if (vist.has(k)) return; vist.add(k);
       out.push({ r, d, imp: num(imp), numMov, fecha, text: (esc + ' ' + exp).trim() });
     };
-    csv(tCx).forEach(f => afegeix(f[0], f[1], f[2], f[3], f[4], f[6]));          // B..H
-    csv(tRg).forEach(f => { if (parseD(f[1])) afegeix(f[3], f[4] || f[1], f[5], f[6], f[7], f[9]); }); // A..K
+    fCx.forEach(f => afegeix(f[0], f[1], f[2], f[3], f[4], f[6]));          // B..H
+    fRg.forEach(f => { if (parseD(f[1])) afegeix(f[3], f[4] || f[1], f[5], f[6], f[7], f[9]); }); // A..K
     return out;
   }
 
@@ -187,7 +205,9 @@
       '<b style="flex:1">💶 Reembolsos 909</b>' +
       '<span style="font-size:11px">des de</span><input id="r9desde" title="Data des de la qual es compten els reembolsos" style="width:78px;font-size:11px;padding:1px 3px;color:#222;background:#fff;border:0;border-radius:3px">' +
       '<button id="r9act" title="Actualitzar ara" style="cursor:pointer;border:0;border-radius:3px;padding:2px 6px;background:#fff;color:#1F3864;font-weight:bold">⟳ Actualitzar</button>' +
+      '<button id="r9clau" title="Clau de lectura de la Caixa (es desa només en aquest PC)" style="cursor:pointer;border:0;border-radius:3px;padding:2px 5px;background:#fff">🔑</button>' +
       '<button id="r9min" title="Amagar / mostrar" style="cursor:pointer;border:0;border-radius:3px;padding:2px 8px;background:#fff;color:#1F3864;font-weight:bold">–</button></div>' +
+      '<div id="r9clauf" style="display:none;padding:6px 8px;background:#fff8e1;border-bottom:1px solid #eee">Clau de la Caixa: <input id="r9clauv" type="password" style="width:200px;font-size:11px"> <button id="r9claud" style="cursor:pointer">Desa</button></div>' +
       '<div id="r9cos" style="max-height:380px;overflow:auto;padding:6px 8px"></div>' +
       '<div id="r9peu" style="padding:4px 8px;color:#777;font-size:11px;border-top:1px solid #eee"></div>';
     document.body.appendChild(panell);
@@ -195,6 +215,10 @@
     const inp = panell.querySelector('#r9desde'); inp.value = desDe();
     inp.addEventListener('change', () => { if (parseD(inp.value)) { GM_setValue('desDe', fmtD(parseD(inp.value))); executa(true); } else inp.value = desDe(); });
     panell.querySelector('#r9act').onclick = () => executa(true);
+    const cf = panell.querySelector('#r9clauf'), cv = panell.querySelector('#r9clauv');
+    panell.querySelector('#r9clau').onclick = () => { cf.style.display = cf.style.display === 'none' ? '' : 'none'; cv.value = ''; cv.focus(); };
+    panell.querySelector('#r9claud').onclick = () => { GM_setValue('caixaClau', cv.value.trim()); cv.value = ''; cf.style.display = 'none'; executa(true); };
+    if (CAIXA_WEBAPP && !clauCaixa()) cf.style.display = '';
     panell.querySelector('#r9min').onclick = () => {
       const amaga = cos.style.display !== 'none';
       cos.style.display = peu.style.display = amaga ? 'none' : '';
