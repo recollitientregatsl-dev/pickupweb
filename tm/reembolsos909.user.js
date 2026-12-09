@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reembolsos 909
 // @namespace    recollit-entregat-909
-// @version      1.0.9
+// @version      1.0.10
 // @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos i ports deguts dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
 // @match        https://atlas.gls-spain.es/delivery/*
 // @match        https://atlas.gls-spain.es/Delivery/*
@@ -242,7 +242,7 @@
     else if (!res.reps.length) { cos.innerHTML = '<i>Cap reembors des del ' + res.desDe + '.</i>'; }
     else {
       let h = '<table style="width:100%;border-collapse:collapse"><tr style="text-align:right;color:#555">' +
-        '<th style="text-align:left">Rep.</th><th>Cobrat Atlas</th><th>Caixa</th><th>Falta</th></tr>';
+        '<th style="text-align:left">Rep.</th><th>Cobrat Atlas</th><th>Caixa</th><th>Diferència</th></tr>';
       res.reps.forEach(o => {
         o.senseCaixa = !!res.caixaErr;
         const falta = res.caixaErr ? 0 : Math.round((o.cobrat - o.pagat) * 100) / 100;
@@ -255,7 +255,7 @@
       });
       h += '</table>' + (res.caixaErr
         ? '<div style="margin-top:6px;color:#c62828;font-size:11px"><b>⚠ No es pot llegir la Caixa des d\'aquest PC.</b> Es mostra només el que ha cobrat cada repartidor segons Atlas: comprova-ho a mà amb la caixa. Clica un repartidor per veure les expedicions.</div>'
-        : '<div style="margin-top:6px;color:#777;font-size:11px">Vermell (−) = el repartidor ha de pagar (falta anotar a caixa) · Taronja (+) = anotat de més. Clica un repartidor per veure el detall.</div>');
+        : '<div style="margin-top:6px;color:#777;font-size:11px">Diferència: vermell (−) = el repartidor ha de pagar · taronja (+) = anotat de més a caixa. Clica un repartidor per veure el detall.</div>');
       cos.innerHTML = h;
       cos.querySelectorAll('tr[data-r]').forEach(tr => tr.onclick = () => {
         const d = cos.querySelector('tr[data-d="' + tr.dataset.r + '"]'); d.style.display = d.style.display === 'none' ? '' : 'none';
