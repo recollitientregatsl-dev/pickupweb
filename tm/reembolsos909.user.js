@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reembolsos 909
 // @namespace    recollit-entregat-909
-// @version      1.0.5
+// @version      1.0.6
 // @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos i ports deguts dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
 // @match        https://atlas.gls-spain.es/delivery/*
 // @match        https://atlas.gls-spain.es/Delivery/*
@@ -162,13 +162,15 @@
         }
       });
     }
-    const pags = await pagamentsCaixa(ini);
+    let pags = [], caixaErr = '';
+    try { pags = await pagamentsCaixa(ini); }
+    catch (e) { caixaErr = e.message; }   // sense Caixa: es mostra igualment el cobrat d'Atlas
     pags.forEach(p => {
       const o = R(p.r), dia = fmtD(p.d);
       o.pagat += p.imp; o.pags.push(p);
       o.dies[dia] = o.dies[dia] || { cobrat: 0, pagat: 0 }; o.dies[dia].pagat += p.imp;
     });
-    const res = { quan: Date.now(), desDe: desDe(), reps: Object.values(reps).sort((a, b) => a.r - b.r) };
+    const res = { quan: Date.now(), desDe: desDe(), caixaErr, reps: Object.values(reps).sort((a, b) => a.r - b.r) };
     GM_setValue('resultat', JSON.stringify(res));
     pinta(res);
     return res;
@@ -211,28 +213,32 @@
       let h = '<table style="width:100%;border-collapse:collapse"><tr style="text-align:right;color:#555">' +
         '<th style="text-align:left">Rep.</th><th>Cobrat Atlas</th><th>Caixa</th><th>Falta</th></tr>';
       res.reps.forEach(o => {
-        const falta = Math.round((o.cobrat - o.pagat) * 100) / 100;
+        o.senseCaixa = !!res.caixaErr;
+        const falta = res.caixaErr ? 0 : Math.round((o.cobrat - o.pagat) * 100) / 100;
         const col = falta > 0.009 ? '#c62828' : falta < -0.009 ? '#ef6c00' : '#2e7d32';
         h += '<tr data-r="' + o.r + '" style="cursor:pointer;border-top:1px solid #eee;text-align:right">' +
           '<td style="text-align:left;padding:3px 0"><b>R' + o.r + '</b>' + (o.pendent > 0 ? ' <span title="Reembolsos encara en ruta avui" style="color:#888;font-size:10px">(+' + eur(o.pendent) + ' en ruta)</span>' : '') + '</td>' +
-          '<td>' + eur(o.cobrat) + '</td><td>' + eur(o.pagat) + '</td>' +
-          '<td style="color:' + col + ';font-weight:bold">' + (Math.abs(falta) < 0.01 ? '✔' : (falta > 0 ? eur(falta) : '+' + eur(-falta))) + '</td></tr>' +
+          '<td>' + eur(o.cobrat) + '</td><td>' + (res.caixaErr ? '—' : eur(o.pagat)) + '</td>' +
+          '<td style="color:' + col + ';font-weight:bold">' + (res.caixaErr ? '—' : (Math.abs(falta) < 0.01 ? '✔' : (falta > 0 ? eur(falta) : '+' + eur(-falta)))) + '</td></tr>' +
           '<tr class="r9det" data-d="' + o.r + '" style="display:none"><td colspan="4" style="padding:4px 0 8px;color:#444;font-size:11px">' + detallHtml(o) + '</td></tr>';
       });
-      h += '</table><div style="margin-top:6px;color:#777;font-size:11px">Vermell = falta anotar a caixa · Taronja = anotat de més. Clica un repartidor per veure el detall.</div>';
+      h += '</table>' + (res.caixaErr
+        ? '<div style="margin-top:6px;color:#c62828;font-size:11px"><b>⚠ No es pot llegir la Caixa des d\'aquest PC.</b> Es mostra només el que ha cobrat cada repartidor segons Atlas: comprova-ho a mà amb la caixa. Clica un repartidor per veure les expedicions.</div>'
+        : '<div style="margin-top:6px;color:#777;font-size:11px">Vermell = falta anotar a caixa · Taronja = anotat de més. Clica un repartidor per veure el detall.</div>');
       cos.innerHTML = h;
       cos.querySelectorAll('tr[data-r]').forEach(tr => tr.onclick = () => {
         const d = cos.querySelector('tr[data-d="' + tr.dataset.r + '"]'); d.style.display = d.style.display === 'none' ? '' : 'none';
       });
     }
     if (!res) { estat('Pendent de la primera revisió'); return; }
-    estat('Actualitzat ' + new Date(res.quan).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) + ' · es revisa sol cada hora (' + HORA_INI + '-' + HORA_FI + ' h) · v' + GM_info.script.version);
+    estat((res.caixaErr ? '⚠ Caixa: ' + res.caixaErr + ' · ' : '') + 'Actualitzat ' + new Date(res.quan).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) + ' · es revisa sol cada hora (' + HORA_INI + '-' + HORA_FI + ' h) · v' + GM_info.script.version);
   }
 
   function detallHtml(o) {
     const dies = Object.keys(o.dies).sort((a, b) => keyD(parseD(a)) - keyD(parseD(b)));
     let h = dies.map(d => {
       const x = o.dies[d], f = Math.round((x.cobrat - x.pagat) * 100) / 100;
+      if (o.senseCaixa) return '<div><b>' + d + '</b>: cobrat ' + eur(x.cobrat) + '</div>';
       return '<div><b>' + d + '</b>: cobrat ' + eur(x.cobrat) + ' · caixa ' + eur(x.pagat) + (Math.abs(f) >= 0.01 ? ' · <span style="color:' + (f > 0 ? '#c62828' : '#ef6c00') + '">' + (f > 0 ? 'falta ' : 'de més ') + eur(Math.abs(f)) + '</span>' : '') + '</div>';
     }).join('');
     if (o.exps.length) h += '<div style="margin-top:4px">Entregats amb reembors / ports deguts:<br>' + o.exps.map(e => e.exp + ' · ' + eur(e.imp) + (e.deg > 0 ? ' (ports deguts ' + eur(e.deg) + ')' : '') + ' · ' + e.dia).join('<br>') + '</div>';
