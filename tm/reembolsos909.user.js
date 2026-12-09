@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reembolsos 909
 // @namespace    recollit-entregat-909
-// @version      1.0.7
+// @version      1.0.8
 // @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos i ports deguts dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
 // @match        https://atlas.gls-spain.es/delivery/*
 // @match        https://atlas.gls-spain.es/Delivery/*
@@ -10,6 +10,9 @@
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @connect      script.google.com
+// @connect      script.googleusercontent.com
+// @connect      google.com
 // @connect      docs.google.com
 // @connect      googleusercontent.com
 // @connect      *.googleusercontent.com
@@ -72,7 +75,7 @@
         if (/^\s*<!DOCTYPE|<html/i.test(t)) return ko(new Error('Google demana iniciar sessió'));
         ok(t);
       },
-      onerror: r => ko(new Error('error de xarxa' + (r && r.error ? ' (' + r.error + ')' : ''))),
+      onerror: r => ko(new Error('error de xarxa' + (r && r.error ? ' (' + String(r.error).replace(/https?:\/\/\S+/g, '[adreça]') + ')' : ''))),
       ontimeout: () => ko(new Error('temps esgotat')),
       timeout: 30000,
     }));
@@ -207,14 +210,18 @@
       '<button id="r9act" title="Actualitzar ara" style="cursor:pointer;border:0;border-radius:3px;padding:2px 6px;background:#fff;color:#1F3864;font-weight:bold">⟳ Actualitzar</button>' +
       '<button id="r9clau" title="Clau de lectura de la Caixa (es desa només en aquest PC)" style="cursor:pointer;border:0;border-radius:3px;padding:2px 5px;background:#fff">🔑</button>' +
       '<button id="r9min" title="Amagar / mostrar" style="cursor:pointer;border:0;border-radius:3px;padding:2px 8px;background:#fff;color:#1F3864;font-weight:bold">–</button></div>' +
-      '<div id="r9clauf" style="display:none;padding:6px 8px;background:#fff8e1;border-bottom:1px solid #eee">Clau de la Caixa: <input id="r9clauv" type="password" style="width:200px;font-size:11px"> <button id="r9claud" style="cursor:pointer">Desa</button></div>' +
+      '<div id="r9clauf" style="display:none;padding:6px 8px;background:#fff8e1;border-bottom:1px solid #eee">Clau de la Caixa: <input id="r9clauv" type="text" autocomplete="off" spellcheck="false" style="width:200px;font-size:11px;-webkit-text-security:disc"> <button id="r9claud" style="cursor:pointer">Desa</button></div>' +
       '<div id="r9cos" style="max-height:380px;overflow:auto;padding:6px 8px"></div>' +
       '<div id="r9peu" style="padding:4px 8px;color:#777;font-size:11px;border-top:1px solid #eee"></div>';
     document.body.appendChild(panell);
     cos = panell.querySelector('#r9cos'); peu = panell.querySelector('#r9peu');
     const inp = panell.querySelector('#r9desde'); inp.value = desDe();
     inp.addEventListener('change', () => { if (parseD(inp.value)) { GM_setValue('desDe', fmtD(parseD(inp.value))); executa(true); } else inp.value = desDe(); });
-    panell.querySelector('#r9act').onclick = () => executa(true);
+    panell.querySelector('#r9act').onclick = () => {
+      cos.style.display = peu.style.display = ''; GM_setValue('minimitzat', false);
+      if (cos) cos.innerHTML = '<i>Revisant…</i>';
+      executa(true);
+    };
     const cf = panell.querySelector('#r9clauf'), cv = panell.querySelector('#r9clauv');
     panell.querySelector('#r9clau').onclick = () => { cf.style.display = cf.style.display === 'none' ? '' : 'none'; cv.value = ''; cv.focus(); };
     panell.querySelector('#r9claud').onclick = () => { GM_setValue('caixaClau', cv.value.trim()); cv.value = ''; cf.style.display = 'none'; executa(true); };
