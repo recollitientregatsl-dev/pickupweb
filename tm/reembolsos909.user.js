@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reembolsos 909
 // @namespace    recollit-entregat-909
-// @version      1.0.4
+// @version      1.0.5
 // @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos i ports deguts dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
 // @match        https://atlas.gls-spain.es/delivery/*
 // @match        https://atlas.gls-spain.es/Delivery/*
@@ -13,6 +13,8 @@
 // @connect      docs.google.com
 // @connect      googleusercontent.com
 // @connect      *.googleusercontent.com
+// @connect      accounts.google.com
+// @connect      *.google.com
 // @run-at       document-idle
 // ==/UserScript==
 
@@ -203,7 +205,8 @@
 
   function pinta(res) {
     if (!cos) return;
-    if (!res || !res.reps.length) { cos.innerHTML = '<i>Cap reembors des del ' + (res ? res.desDe : desDe()) + '.</i>'; }
+    if (!res) { cos.innerHTML = '<i>Encara no s\'ha revisat. Prem ⟳ Actualitzar.</i>'; }
+    else if (!res.reps.length) { cos.innerHTML = '<i>Cap reembors des del ' + res.desDe + '.</i>'; }
     else {
       let h = '<table style="width:100%;border-collapse:collapse"><tr style="text-align:right;color:#555">' +
         '<th style="text-align:left">Rep.</th><th>Cobrat Atlas</th><th>Caixa</th><th>Falta</th></tr>';
@@ -248,7 +251,11 @@
     }
     enMarxa = true; GM_setValue('darrera', Date.now());     // evita que dues pestanyes ho facin alhora
     try { await revisar(); }
-    catch (e) { estat('⚠ ' + e.message); }
+    catch (e) {
+      if (cos) cos.innerHTML = '<b style="color:#c62828">⚠ No s\'ha pogut revisar. No et fiïs de cap xifra fins que es resolgui.</b>';
+      GM_setValue('resultat', 'null');   // no tornar a pintar dades velles
+      estat('⚠ ' + e.message);
+    }
     finally { enMarxa = false; }
   }
 
