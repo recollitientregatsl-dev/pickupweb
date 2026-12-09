@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reembolsos 909
 // @namespace    recollit-entregat-909
-// @version      1.0.8
+// @version      1.0.9
 // @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos i ports deguts dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
 // @match        https://atlas.gls-spain.es/delivery/*
 // @match        https://atlas.gls-spain.es/Delivery/*
@@ -250,12 +250,12 @@
         h += '<tr data-r="' + o.r + '" style="cursor:pointer;border-top:1px solid #eee;text-align:right">' +
           '<td style="text-align:left;padding:3px 0"><b>R' + o.r + '</b>' + (o.pendent > 0 ? ' <span title="Reembolsos encara en ruta avui" style="color:#888;font-size:10px">(+' + eur(o.pendent) + ' en ruta)</span>' : '') + '</td>' +
           '<td>' + eur(o.cobrat) + '</td><td>' + (res.caixaErr ? '—' : eur(o.pagat)) + '</td>' +
-          '<td style="color:' + col + ';font-weight:bold">' + (res.caixaErr ? '—' : (Math.abs(falta) < 0.01 ? '✔' : (falta > 0 ? eur(falta) : '+' + eur(-falta)))) + '</td></tr>' +
+          '<td style="color:' + col + ';font-weight:bold">' + (res.caixaErr ? '—' : (Math.abs(falta) < 0.01 ? '✔' : (falta > 0 ? '−' + eur(falta) : '+' + eur(-falta)))) + '</td></tr>' +
           '<tr class="r9det" data-d="' + o.r + '" style="display:none"><td colspan="4" style="padding:4px 0 8px;color:#444;font-size:11px">' + detallHtml(o) + '</td></tr>';
       });
       h += '</table>' + (res.caixaErr
         ? '<div style="margin-top:6px;color:#c62828;font-size:11px"><b>⚠ No es pot llegir la Caixa des d\'aquest PC.</b> Es mostra només el que ha cobrat cada repartidor segons Atlas: comprova-ho a mà amb la caixa. Clica un repartidor per veure les expedicions.</div>'
-        : '<div style="margin-top:6px;color:#777;font-size:11px">Vermell = falta anotar a caixa · Taronja = anotat de més. Clica un repartidor per veure el detall.</div>');
+        : '<div style="margin-top:6px;color:#777;font-size:11px">Vermell (−) = el repartidor ha de pagar (falta anotar a caixa) · Taronja (+) = anotat de més. Clica un repartidor per veure el detall.</div>');
       cos.innerHTML = h;
       cos.querySelectorAll('tr[data-r]').forEach(tr => tr.onclick = () => {
         const d = cos.querySelector('tr[data-d="' + tr.dataset.r + '"]'); d.style.display = d.style.display === 'none' ? '' : 'none';
@@ -270,7 +270,7 @@
     let h = dies.map(d => {
       const x = o.dies[d], f = Math.round((x.cobrat - x.pagat) * 100) / 100;
       if (o.senseCaixa) return '<div><b>' + d + '</b>: cobrat ' + eur(x.cobrat) + '</div>';
-      return '<div><b>' + d + '</b>: cobrat ' + eur(x.cobrat) + ' · caixa ' + eur(x.pagat) + (Math.abs(f) >= 0.01 ? ' · <span style="color:' + (f > 0 ? '#c62828' : '#ef6c00') + '">' + (f > 0 ? 'falta ' : 'de més ') + eur(Math.abs(f)) + '</span>' : '') + '</div>';
+      return '<div><b>' + d + '</b>: cobrat ' + eur(x.cobrat) + ' · caixa ' + eur(x.pagat) + (Math.abs(f) >= 0.01 ? ' · <span style="color:' + (f > 0 ? '#c62828' : '#ef6c00') + '">' + (f > 0 ? 'falta −' : 'de més +') + eur(Math.abs(f)) + '</span>' : '') + '</div>';
     }).join('');
     if (o.exps.length) h += '<div style="margin-top:4px">Entregats amb reembors / ports deguts:<br>' + o.exps.map(e => e.exp + ' · ' + eur(e.imp) + (e.deg > 0 ? ' (ports deguts ' + eur(e.deg) + ')' : '') + ' · ' + e.dia).join('<br>') + '</div>';
     if (o.pags.length) h += '<div style="margin-top:4px">Anotat a caixa:<br>' + o.pags.map(p => (p.numMov || '') + ' · ' + p.fecha + ' · ' + eur(p.imp)).join('<br>') + '</div>';
