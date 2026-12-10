@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Entrega Pickup 909
 // @namespace    https://pickuppointandorra.com/
-// @version      1.1
+// @version      1.2
 // @description  Entregues del Pickup a Mensatrans: nom + DNI i lectura d'etiquetes amb la pistola (busca 45 dies, etiqueta Mensatrans o transportista)
 // @match        https://app.mensatrans.com/*
 // @grant        none
@@ -46,7 +46,16 @@
   #ep909 .msg{padding:8px 10px;border-radius:6px;margin:8px 0;font-size:15px}
   #ep909 .msg.e{background:#fde2e1;color:#922}
   #ep909 .msg.o{background:#dff5e6;color:#155d2c}
-  #ep909 .del{cursor:pointer;color:#c0392b}`;
+  #ep909 .del{cursor:pointer;color:#c0392b}
+  #ep909 #ep-count{font-size:16px;background:#0a7d3b;color:#fff;border-radius:12px;padding:2px 10px;margin-left:8px}
+  #ep909 #ep-last{margin-top:8px;padding:10px 12px;border-radius:6px;font-size:17px;font-weight:bold;display:none}
+  #ep909 #ep-last.ok{display:block;background:#dff5e6;color:#155d2c}
+  #ep909 #ep-last.ko{display:block;background:#fde2e1;color:#922}
+  #ep909 #ep-last.av{display:block;background:#fff3cd;color:#8a5a00}
+  #ep909 tr.nou td{animation:ep909f 1.2s ease-out}
+  @keyframes ep909f{from{background:#b6f0c8}to{background:transparent}}
+  #ep909 tr.dup td{animation:ep909d 1.2s ease-out}
+  @keyframes ep909d{from{background:#ffd6a0}to{background:transparent}}`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
   // ---------- utilitats ----------
@@ -90,19 +99,36 @@
   function trobar(codi) {
     const f = norm(codi); if (f.length < 4) return null;
     const L = f.length;
+    // 1a passada: coincidència exacta (albarà, bulto o referència del transportista)
     for (const e of cache.values()) {
-      const c = e.canalizacion || {};
-      const alb = norm(c.albaran);
-      if (alb && (alb === f || alb === f.substr(1, 3) + f.substr(4, 10) || alb === f.substr(0, 3) + f.substr(4, 10))) return e;
-      if (e.eid && f.indexOf(String(e.eid)) === 3) return e;
+      if (norm((e.canalizacion || {}).albaran) === f) return e;
+      if (norm(e.referencia) === f) return e;
+      for (const b of e.__bultos || []) if (norm(b && b._id) === f) return e;
+    }
+    // 2a passada: variants (prefixos/sufixos de la pistola). Només si el candidat és únic.
+    const cand = new Set();
+    for (const e of cache.values()) {
+      const alb = norm((e.canalizacion || {}).albaran);
+      if (alb && (alb === f.substr(1, 3) + f.substr(4, 10) || alb === f.substr(0, 3) + f.substr(4, 10))) cand.add(e);
       for (const b of e.__bultos || []) {
         const id = norm(b && b._id); if (!id) continue;
-        if (id === f || id.substr(0, L) === f || id === f.substr(0, L - 1)) return e;
+        if ((L >= 12 && id.substr(0, L) === f) || id === f.substr(0, L - 1)) cand.add(e);
       }
       const ref = norm(e.referencia);
-      if (ref && ref.length >= 6 && (ref === f || f.indexOf(ref) >= 0 || ref.indexOf(f) >= 0)) return e;
+      if (ref && ref.length >= 10 && L >= 10 && (f.indexOf(ref) >= 0 || ref.indexOf(f) >= 0)) cand.add(e);
     }
-    return null;
+    return cand.size === 1 ? [...cand][0] : null;
+  }
+
+  // so curt: ok / error
+  let actx = null;
+  function so(ok) {
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.value = ok ? 1200 : 300; g.gain.value = 0.15;
+      o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + (ok ? 0.12 : 0.4));
+    } catch (_) {}
   }
 
   // ---------- interfície ----------
@@ -113,15 +139,16 @@
   const bg = document.createElement('div'); bg.id = 'ep909-bg';
   bg.innerHTML = `<div id="ep909">
     <span class="x" id="ep-x">✕</span>
-    <h2>Entrega Pickup</h2>
+    <h2>Entrega Pickup <span id="ep-count"></span></h2>
     <div id="ep-estat" class="msg o" style="display:none"></div>
     <input id="ep-scan" placeholder="Pica les etiquetes amb la pistola (Mensatrans o transportista)" autocomplete="off">
-    <table><thead><tr><th>Albarà</th><th>Destinatari</th><th>Descripció</th><th>Estat</th><th></th></tr></thead><tbody id="ep-body"></tbody></table>
+    <div id="ep-last"></div>
+    <table><thead><tr><th>#</th><th>Albarà / codi llegit</th><th>Destinatari</th><th>Descripció</th><th>Estat</th><th></th></tr></thead><tbody id="ep-body"></tbody></table>
     <div id="ep-reem"></div>
     <div class="row"><input id="ep-nom" placeholder="Nom i cognoms de qui recull" autocomplete="off"><button class="b s" id="ep-dest">És el destinatari</button></div>
     <div class="row"><input id="ep-dni" placeholder="DNI / NIE / Passaport" autocomplete="off" style="max-width:300px"></div>
     <div id="ep-msg"></div>
-    <div class="row"><button class="b g" id="ep-ok" disabled>CONFIRMAR ENTREGA</button><button class="b s" id="ep-net">Netejar</button></div>
+    <div class="row"><button class="b g" id="ep-ok" disabled>CONFIRMAR ENTREGA</button><button class="b s" id="ep-net">Netejar</button><span id="ep-falta" style="color:#d35400;font-weight:bold"></span></div>
   </div>`;
   document.body.appendChild(bg);
   const $ = id => document.getElementById(id);
@@ -129,16 +156,18 @@
   function missatge(txt, tipus) { $('ep-msg').innerHTML = txt ? `<div class="msg ${tipus}">${txt}</div>` : ''; }
   function estat(txt) { const e = $('ep-estat'); e.style.display = txt ? 'block' : 'none'; e.textContent = txt || ''; }
 
-  function pintar() {
+  function ultima(txt, cls) { const d = $('ep-last'); d.className = cls; d.textContent = txt; }
+  function pintar(marca, cls) {
     const valids = llegits.filter(x => x.estat === 'ok');
     const noms = [...new Set(valids.map(x => norm(desti(x.env))))];
+    $('ep-count').textContent = `${valids.length} paquet${valids.length === 1 ? '' : 's'}`;
     $('ep-body').innerHTML = llegits.map((x, i) => {
       const e = x.env;
       let est = '';
       if (x.estat === 'ok') est = noms.length > 1 ? '<span class="av">⚠ Destinatari diferent</span>' : '<span class="ok">✔ Llest</span>';
       else if (x.estat === 'entregat') est = '<span class="ko">✖ JA ENTREGAT</span>';
       else est = '<span class="ko">✖ No trobat</span>';
-      return `<tr><td>${esc(e ? e.canalizacion.albaran : x.codi)}</td><td>${esc(e ? desti(e) : '')}</td><td>${esc(e ? descr(e) : '')}</td><td>${est}</td><td><span class="del" data-i="${i}">✕</span></td></tr>`;
+      return `<tr class="${i === marca ? cls : ''}"><td><b>${i + 1}</b></td><td>${esc(e ? e.canalizacion.albaran : '')}<br><small style="color:#888">${esc(x.codi)}</small></td><td>${esc(e ? desti(e) : '')}</td><td>${esc(e ? descr(e) : '')}</td><td>${est}</td><td><span class="del" data-i="${i}">✕</span></td></tr>`;
     }).join('');
     const tot = valids.reduce((a, x) => a + reemb(x.env), 0);
     $('ep-reem').innerHTML = tot > 0 ? `<div class="reem">💶 <b>COBRAR REEMBORSAMENT: ${tot.toFixed(2).replace('.', ',')} €</b> (${valids.filter(x => reemb(x.env) > 0).length} paquet/s)</div>` : '';
@@ -149,6 +178,13 @@
     const n = llegits.filter(x => x.estat === 'ok').length;
     const nom = $('ep-nom').value.trim(), dni = norm($('ep-dni').value);
     $('ep-ok').disabled = !(n > 0 && nom.length >= 3 && dni.length >= 5);
+    const falta = [];
+    if (!n) falta.push('picar algun paquet');
+    if (nom.length < 3) falta.push('el NOM de qui recull');
+    if (dni.length < 5) falta.push('el DNI');
+    $('ep-falta').textContent = falta.length ? '⬅ Falta ' + falta.join(', ') : '';
+    $('ep-nom').style.borderColor = n && nom.length < 3 ? '#e67e22' : '';
+    $('ep-dni').style.borderColor = n && dni.length < 5 ? '#e67e22' : '';
   }
 
   async function obrir() {
@@ -164,7 +200,7 @@
     $('ep-scan').focus();
   }
   function tancar() { bg.style.display = 'none'; }
-  function netejar() { llegits = []; $('ep-nom').value = ''; $('ep-dni').value = ''; missatge(''); pintar(); $('ep-scan').focus(); }
+  function netejar() { llegits = []; $('ep-nom').value = ''; $('ep-dni').value = ''; missatge(''); ultima('', ''); pintar(); $('ep-scan').focus(); }
 
   async function llegir(codi) {
     codi = String(codi || '').trim(); if (!codi) return;
@@ -173,9 +209,18 @@
     if (!e) { // potser és nou d'avui: recarrego i torno a provar
       try { const s = await esperarScope(3000); await carregar(s, true); e = trobar(codi); } catch (_) {}
     }
-    if (e && llegits.some(x => x.env && x.env._id === e._id)) { missatge('Aquest paquet ja està a la llista.', 'e'); return; }
-    llegits.push({ codi, env: e, estat: !e ? 'notrobat' : (ultimEstat(e) === 'ENTREGADO' ? 'entregat' : 'ok') });
-    pintar();
+    const ja = e ? llegits.findIndex(x => x.env && x.env._id === e._id) : -1;
+    if (ja >= 0) {
+      so(false); pintar(ja, 'dup');
+      ultima(`⚠ ${codi} → ja és a la llista (línia ${ja + 1}, albarà ${e.canalizacion.albaran})`, 'av');
+      return;
+    }
+    const est = !e ? 'notrobat' : (ultimEstat(e) === 'ENTREGADO' ? 'entregat' : 'ok');
+    llegits.push({ codi, env: e, estat: est });
+    pintar(llegits.length - 1, 'nou');
+    if (est === 'ok') { so(true); ultima(`✔ Afegit: ${e.canalizacion.albaran} · ${desti(e)} · ${descr(e)}`, 'ok'); }
+    else if (est === 'entregat') { so(false); ultima(`✖ ${e.canalizacion.albaran} JA ESTAVA ENTREGAT`, 'ko'); }
+    else { so(false); ultima(`✖ ${codi} → no trobat als últims ${DIES} dies`, 'ko'); }
   }
 
   async function confirmar() {
@@ -198,7 +243,7 @@
       const tot = valids.reduce((a, x) => a + reemb(x.env), 0);
       if (fets.length === ids.length) {
         const albs = valids.map(x => x.env.canalizacion.albaran).join(', ');
-        llegits = []; $('ep-nom').value = ''; $('ep-dni').value = ''; pintar();
+        llegits = []; $('ep-nom').value = ''; $('ep-dni').value = ''; ultima('', ''); pintar();
         missatge(`✔ ${fets.length} paquet/s entregat/s a ${esc(nom)} (${esc(albs)}).` + (tot > 0 ? `<br><b>Recorda cobrar ${tot.toFixed(2).replace('.', ',')} € de reemborsament.</b>` : '') + '<br>Fes el tiquet a la Caixa.', 'o');
         try { if (typeof s.buscar === 'function') s.buscar(); } catch (_) {}
       } else {
@@ -213,20 +258,44 @@
   btn.onclick = obrir;
   $('ep-x').onclick = tancar;
   bg.addEventListener('mousedown', ev => { if (ev.target === bg) tancar(); });
-  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && bg.style.display === 'flex') tancar(); });
-  let tScan = null;
-  $('ep-scan').addEventListener('keydown', ev => {
-    if (ev.key === 'Enter' || ev.key === 'Tab') { ev.preventDefault(); clearTimeout(tScan); const v = ev.target.value; ev.target.value = ''; llegir(v); }
-  });
-  $('ep-scan').addEventListener('input', ev => { // pistoles sense Enter
-    clearTimeout(tScan); tScan = setTimeout(() => { const v = ev.target.value; if (v.trim().length >= 8) { ev.target.value = ''; llegir(v); } }, 400);
-  });
+  // Captura de la pistola: mentre la finestra és oberta, totes les tecles passen primer per aquí
+  // (així ni Mensatrans ni altres complements es queden la lectura, encara que el focus no sigui al camp).
+  let buf = '', tLast = 0, gaps = [], tScan = null;
+  const nostres = () => [$('ep-scan'), $('ep-nom'), $('ep-dni')];
+  window.addEventListener('keydown', ev => {
+    if (bg.style.display !== 'flex') return;
+    const t = ev.target, dins = nostres().includes(t);
+    ev.stopImmediatePropagation();
+    const ara = Date.now();
+    if (ev.key.length === 1) {
+      if (ara - tLast > 80) { buf = ''; gaps = []; } else gaps.push(ara - tLast);
+      buf += ev.key; tLast = ara;
+      if (!dins) ev.preventDefault();   // focus perdut: no escrivim enlloc, ho guardem
+      if (t === $('ep-scan')) { clearTimeout(tScan); tScan = setTimeout(() => { const v = t.value; if (v.trim().length >= 8) { t.value = ''; buf = ''; llegir(v); } }, 400); }
+      return;
+    }
+    if (ev.key === 'Enter' || ev.key === 'Tab') {
+      const esPistola = buf.length >= 6 && gaps.length && gaps.reduce((a, b) => a + b, 0) / gaps.length < 45 && ara - tLast < 150;
+      if (t === $('ep-scan')) {
+        ev.preventDefault(); clearTimeout(tScan); const v = t.value; t.value = ''; buf = ''; llegir(v); return;
+      }
+      if (esPistola) {          // lectura de pistola amb el focus a Nom/DNI o fora de la finestra
+        ev.preventDefault(); clearTimeout(tScan);
+        if (dins && t.value.endsWith(buf)) t.value = t.value.slice(0, -buf.length);
+        const v = buf; buf = ''; llegir(v); $('ep-scan').focus(); validar(); return;
+      }
+      buf = '';
+      if (t === $('ep-nom') && ev.key === 'Enter') { ev.preventDefault(); $('ep-dni').focus(); }
+      else if (t === $('ep-dni') && ev.key === 'Enter' && !$('ep-ok').disabled) { ev.preventDefault(); confirmar(); }
+      else if (ev.key === 'Enter' && !dins) { ev.preventDefault(); $('ep-scan').focus(); }
+      return;
+    }
+    if (ev.key === 'Escape') tancar();
+  }, true);
   $('ep-body').addEventListener('click', ev => { const i = ev.target.getAttribute && ev.target.getAttribute('data-i'); if (i != null) { llegits.splice(+i, 1); pintar(); } });
   $('ep-dest').onclick = () => { const x = llegits.find(x => x.estat === 'ok'); if (x) { $('ep-nom').value = desti(x.env); validar(); $('ep-dni').focus(); } };
   $('ep-nom').addEventListener('input', validar);
   $('ep-dni').addEventListener('input', validar);
-  $('ep-nom').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); $('ep-dni').focus(); } });
-  $('ep-dni').addEventListener('keydown', ev => { if (ev.key === 'Enter' && !$('ep-ok').disabled) { ev.preventDefault(); confirmar(); } });
   $('ep-ok').onclick = confirmar;
   $('ep-net').onclick = netejar;
 })();
