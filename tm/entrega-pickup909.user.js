@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Entrega Pickup 909
 // @namespace    https://pickuppointandorra.com/
-// @version      1.3
-// @description  Entregues del Pickup a Mensatrans: nom + DNI i lectura d'etiquetes amb la pistola (busca 45 dies, etiqueta Mensatrans o transportista), total a cobrar i custòdia extra a la valoració
+// @version      1.4
+// @description  Entregues del Pickup a Mensatrans: nom + DNI i lectura d'etiquetes amb la pistola (busca 45 dies, etiqueta Mensatrans o transportista), total a cobrar i custòdia extra a la valoració, i mode INVENTARI de la prestatgeria
 // @match        https://app.mensatrans.com/*
 // @grant        none
 // @run-at       document-idle
@@ -132,18 +132,19 @@
     cache = nova; carregat = Date.now();
   }
 
-  function trobar(codi) {
+  function trobar(codi, font) {
+    const src = font || cache;
     const f = norm(codi); if (f.length < 4) return null;
     const L = f.length;
     // 1a passada: coincidència exacta (albarà, bulto o referència del transportista)
-    for (const e of cache.values()) {
+    for (const e of src.values()) {
       if (norm((e.canalizacion || {}).albaran) === f) return e;
       if (norm(e.referencia) === f) return e;
       for (const b of e.__bultos || []) if (norm(b && b._id) === f) return e;
     }
     // 2a passada: variants (prefixos/sufixos de la pistola). Només si el candidat és únic.
     const cand = new Set();
-    for (const e of cache.values()) {
+    for (const e of src.values()) {
       const alb = norm((e.canalizacion || {}).albaran);
       if (alb && (alb === f.substr(1, 3) + f.substr(4, 10) || alb === f.substr(0, 3) + f.substr(4, 10))) cand.add(e);
       for (const b of e.__bultos || []) {
@@ -326,6 +327,154 @@
     } catch (e) { missatge('Error: ' + esc(e.message), 'e'); validar(); }
     $('ep-scan').focus();
   }
+
+
+  // ================= INVENTARI =================
+  // Es pica tota la prestatgeria i es compara amb el que Mensatrans dona per pendent.
+  const INV_DIES = 365;
+  const INV_KEY = 'ep909-inv';
+  let invCache = new Map(), invCarregat = 0, invPicats = new Map(); // _id -> {codi, hora}
+  let invSobren = [], invNoTrobats = [];
+  const esPendent = e => !['ENTREGADO', 'CANCELADO'].includes(ultimEstat(e));
+  const avuiTxt = () => new Date().toLocaleDateString('es-ES');
+  function invDesar() { try { localStorage.setItem(INV_KEY, JSON.stringify({ dia: avuiTxt(), picats: [...invPicats.entries()], sobren: invSobren, notrob: invNoTrobats })); } catch (_) {} }
+  function invRecuperar() {
+    try { const d = JSON.parse(localStorage.getItem(INV_KEY) || 'null'); if (d && d.dia === avuiTxt()) { invPicats = new Map(d.picats || []); invSobren = d.sobren || []; invNoTrobats = d.notrob || []; } } catch (_) {}
+  }
+  const css2 = `
+  #inv909-btn{position:fixed;left:150px;bottom:18px;z-index:99998;background:#1f5fa8;color:#fff;border:0;border-radius:8px;padding:10px 16px;font:bold 15px Arial;box-shadow:0 2px 8px rgba(0,0,0,.3);cursor:pointer}
+  #inv909-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99999;display:none;align-items:flex-start;justify-content:center;padding-top:30px}
+  #inv909{background:#fff;width:900px;max-width:96vw;max-height:92vh;overflow:auto;border-radius:10px;padding:18px 22px;font:14px Arial;color:#222}
+  #inv909 h2{margin:0 0 10px;font-size:20px;color:#1f5fa8}
+  #inv909 .x{float:right;cursor:pointer;font-size:22px;color:#888}
+  #inv909 input#inv-scan{width:100%;font-size:18px;padding:8px 10px;border:2px solid #1f5fa8;border-radius:6px;box-sizing:border-box}
+  #inv909 .kp{display:flex;gap:10px;margin:10px 0}
+  #inv909 .kp div{flex:1;border-radius:8px;padding:8px;text-align:center;color:#fff;font-size:13px}
+  #inv909 .kp b{display:block;font-size:30px}
+  #inv909 .k1{background:#555}#inv909 .k2{background:#0a7d3b}#inv909 .k3{background:#c0392b}#inv909 .k4{background:#d35400}
+  #inv909 #inv-last{margin:8px 0;padding:10px 12px;border-radius:6px;font-size:17px;font-weight:bold;display:none}
+  #inv909 #inv-last.ok{display:block;background:#dff5e6;color:#155d2c}
+  #inv909 #inv-last.ko{display:block;background:#fde2e1;color:#922}
+  #inv909 #inv-last.av{display:block;background:#fff3cd;color:#8a5a00}
+  #inv909 table{width:100%;border-collapse:collapse;margin:6px 0}
+  #inv909 td,#inv909 th{border-bottom:1px solid #eee;padding:5px 4px;text-align:left;vertical-align:top;font-size:13px}
+  #inv909 th{font-size:12px;color:#777}
+  #inv909 h3{margin:14px 0 4px;font-size:16px}
+  #inv909 button.b{font:bold 15px Arial;padding:10px 14px;border-radius:6px;border:0;cursor:pointer;margin-right:8px}
+  #inv909 .bl{background:#1f5fa8;color:#fff}#inv909 .rd{background:#c0392b;color:#fff}#inv909 .s{background:#eee;color:#333}
+  #inv909 .msg{padding:8px 10px;border-radius:6px;margin:8px 0;font-size:15px}
+  #inv909 .msg.e{background:#fde2e1;color:#922}#inv909 .msg.o{background:#dff5e6;color:#155d2c}`;
+  const st2 = document.createElement('style'); st2.textContent = css2; document.head.appendChild(st2);
+  const ibtn = document.createElement('button'); ibtn.id = 'inv909-btn'; ibtn.textContent = '📋 INVENTARI'; document.body.appendChild(ibtn);
+  const ibg = document.createElement('div'); ibg.id = 'inv909-bg';
+  ibg.innerHTML = `<div id="inv909"><span class="x" id="inv-x">✕</span>
+    <h2>Inventari de la prestatgeria</h2>
+    <div id="inv-estat" class="msg o" style="display:none"></div>
+    <input id="inv-scan" placeholder="Pica TOTS els paquets de la prestatgeria (etiqueta Mensatrans o del transportista)" autocomplete="off">
+    <div id="inv-last"></div>
+    <div class="kp"><div class="k1"><b id="k-pend">0</b>pendents a Mensatrans</div><div class="k2"><b id="k-ok">0</b>picats i correctes</div><div class="k3"><b id="k-falta">0</b>falten per picar</div><div class="k4"><b id="k-sobra">0</b>sobren / no trobats</div></div>
+    <div><button class="b bl" id="inv-fi">FINALITZAR I VEURE DIFERÈNCIES</button><button class="b s" id="inv-reset">Començar de nou</button></div>
+    <div id="inv-msg"></div><div id="inv-res"></div></div>`;
+  document.body.appendChild(ibg);
+  const I = id => document.getElementById(id);
+  function invMsg(t, c) { I('inv-msg').innerHTML = t ? `<div class="msg ${c}">${t}</div>` : ''; }
+  function invEstat(t) { const e = I('inv-estat'); e.style.display = t ? 'block' : 'none'; e.textContent = t || ''; }
+  function invLast(t, c) { const d = I('inv-last'); d.className = c; d.textContent = t; }
+  function pendents() { return [...invCache.values()].filter(e => esPendent(e) && !/LOCKER/i.test(desti(e))); }
+  function invPintar() {
+    const P = pendents(), ok = P.filter(e => invPicats.has(e._id)).length;
+    I('k-pend').textContent = P.length; I('k-ok').textContent = ok; I('k-falta').textContent = P.length - ok;
+    I('k-sobra').textContent = invSobren.length + invNoTrobats.length;
+  }
+  async function invCarregar(forçar) {
+    if (!forçar && invCache.size && Date.now() - invCarregat < 600000) return;
+    const s = await esperarScope();
+    const nova = new Map();
+    for (let n = 0; n < INV_DIES; n++) {
+      if (n % 20 === 0) invEstat(`Carregant enviaments de Mensatrans… ${Math.round(n * 100 / INV_DIES)}%`);
+      const r = await rpc(s, 'getDelivery', { date: ymd(n) });
+      const E = r && r.envios ? (Array.isArray(r.envios) ? r.envios : Object.values(r.envios)) : [];
+      E.forEach(e => { if (e && e._id) nova.set(e._id, e); });
+    }
+    invCache = nova; invCarregat = Date.now(); invEstat('');
+  }
+  async function invObrir() {
+    if (location.hash.indexOf(RUTA) !== 0) location.hash = RUTA;
+    ibg.style.display = 'flex'; invRecuperar(); I('inv-scan').focus();
+    try { await invCarregar(); invPintar(); invEstat(`${pendents().length} enviaments pendents a Mensatrans. Ja pots picar.`); setTimeout(() => invEstat(''), 3000); }
+    catch (e) { invEstat(''); invMsg(esc(e.message), 'e'); }
+    I('inv-scan').focus();
+  }
+  function invLlegir(codi) {
+    codi = String(codi || '').trim(); if (!codi) return;
+    const e = trobar(codi, invCache);
+    if (!e) {
+      if (!invNoTrobats.includes(codi)) invNoTrobats.push(codi);
+      so(false); invLast(`✖ ${codi} → no és a Mensatrans (cal gravar-lo?)`, 'ko');
+    } else if (invPicats.has(e._id) || invSobren.some(x => x.id === e._id)) {
+      so(false); invLast(`⚠ ${e.canalizacion.albaran} ja estava picat`, 'av');
+    } else if (!esPendent(e)) {
+      invSobren.push({ id: e._id, alb: e.canalizacion.albaran, nom: desti(e), est: ultimEstat(e), codi });
+      so(false); invLast(`⚠ ${e.canalizacion.albaran} · ${desti(e)} → a Mensatrans consta ${ultimEstat(e)}, però és a la prestatgeria`, 'av');
+    } else {
+      invPicats.set(e._id, { codi, hora: Date.now() });
+      so(true); invLast(`✔ ${e.canalizacion.albaran} · ${desti(e)} · ${descr(e)}`, 'ok');
+    }
+    invDesar(); invPintar();
+  }
+  function invFinalitzar() {
+    const avui = ymd(0);
+    const falten = pendents().filter(e => !invPicats.has(e._id)).sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
+    const fil = e => { const d = new Date(e.fecha); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+    let h = `<h3 style="color:#c0392b">🔴 Pendents a Mensatrans però NO trobats a la prestatgeria (${falten.length})</h3>`;
+    if (falten.length) {
+      h += `<table><thead><tr><th><input type="checkbox" id="inv-all"></th><th>Dies</th><th>Albarà</th><th>Destinatari</th><th>Ref. transportista</th><th>Descripció</th></tr></thead><tbody>` +
+        falten.map(e => { const nou = fil(e) === avui; return `<tr><td><input type="checkbox" class="inv-ck" data-id="${esc(e._id)}" ${nou ? '' : 'checked'}></td><td>${diesMagatzem(e)}${nou ? ' <small>(avui)</small>' : ''}</td><td>${esc(e.canalizacion.albaran)}</td><td>${esc(desti(e))}</td><td>${esc(e.referencia || '')}</td><td>${esc(descr(e))}</td></tr>`; }).join('') +
+        `</tbody></table><button class="b rd" id="inv-marcar">Marcar els seleccionats com a ENTREGATS (no trobats a l'inventari)</button>
+        <div style="font-size:12px;color:#777;margin-top:4px">Queda anotat a cada enviament: «INVENTARI dd/mm/aaaa: no trobat a la prestatgeria». Els rebuts avui no es marquen per defecte.</div>`;
+    } else h += '<div>Cap. Tot el que hi ha pendent a Mensatrans és a la prestatgeria. 👍</div>';
+    h += `<h3 style="color:#d35400">🟠 A la prestatgeria però a Mensatrans consten entregats o cancel·lats (${invSobren.length})</h3>` +
+      (invSobren.length ? `<table><thead><tr><th>Albarà</th><th>Destinatari</th><th>Estat a Mensatrans</th><th>Codi llegit</th></tr></thead><tbody>` + invSobren.map(x => `<tr><td>${esc(x.alb)}</td><td>${esc(x.nom)}</td><td>${esc(x.est)}</td><td>${esc(x.codi)}</td></tr>`).join('') + '</tbody></table><div style="font-size:12px;color:#777">Revisa la fitxa: o s\'ha entregat per error o el paquet és d\'un altre client.</div>' : '<div>Cap.</div>');
+    h += `<h3 style="color:#922">✖ Picats que no existeixen a Mensatrans (${invNoTrobats.length})</h3>` +
+      (invNoTrobats.length ? '<div>' + invNoTrobats.map(esc).join('<br>') + '</div><div style="font-size:12px;color:#777">Paquets sense gravar: cal donar-los d\'alta a Mensatrans.</div>' : '<div>Cap.</div>');
+    I('inv-res').innerHTML = h;
+    const all = I('inv-all'); if (all) all.onchange = () => document.querySelectorAll('.inv-ck').forEach(c => { c.checked = all.checked; });
+    const mb = I('inv-marcar'); if (mb) mb.onclick = invMarcar;
+  }
+  async function invMarcar() {
+    const ids = [...document.querySelectorAll('.inv-ck')].filter(c => c.checked).map(c => c.getAttribute('data-id'));
+    if (!ids.length) return invMsg('No hi ha cap enviament seleccionat.', 'e');
+    if (!confirm(`Es marcaran ${ids.length} enviaments com a ENTREGATS amb l'anotació d'inventari. Continuar?`)) return;
+    invMsg('Marcant…', 'o');
+    try {
+      const s = await esperarScope(5000);
+      const nota = `INVENTARI ${avuiTxt()}: no trobat a la prestatgeria`;
+      for (let i = 0; i < ids.length; i += 50) {
+        await rpc(s, 'update', { args: { coleccion: 'envios', ids: ids.slice(i, i + 50), update: { $push: { 'tracking.lista': { estado: 'ENTREGADO', fecha: Date.now(), accion: 'inventario', observaciones: nota, usuario: s.conexion && s.conexion._id } }, $inc: { 'tracking.contador': 1 } } } });
+      }
+      await invCarregar(true);
+      const fets = ids.filter(id => invCache.get(id) && ultimEstat(invCache.get(id)) === 'ENTREGADO').length;
+      invMsg(fets === ids.length ? `✔ ${fets} enviaments marcats com a entregats amb l'anotació «${esc(nota)}».` : `⚠ Només ${fets} de ${ids.length} han quedat marcats. Revisa'ls.`, fets === ids.length ? 'o' : 'e');
+      invPintar(); invFinalitzar();
+    } catch (e) { invMsg('Error: ' + esc(e.message), 'e'); }
+  }
+  ibtn.onclick = invObrir;
+  I('inv-x').onclick = () => { ibg.style.display = 'none'; };
+  I('inv-fi').onclick = invFinalitzar;
+  I('inv-reset').onclick = () => { if (!confirm("S'esborraran les lectures d'aquest inventari. Continuar?")) return; invPicats = new Map(); invSobren = []; invNoTrobats = []; invDesar(); invPintar(); I('inv-res').innerHTML = ''; invLast('', ''); I('inv-scan').focus(); };
+  I('inv-scan').addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' || ev.key === 'Tab') { ev.preventDefault(); ev.stopImmediatePropagation(); const v = ev.target.value; ev.target.value = ''; invLlegir(v); }
+  }, true);
+  // amb la finestra oberta, les tecles que arriben fora del camp de lectura s'hi redirigeixen (la pistola no perd cap caràcter)
+  window.addEventListener('keydown', ev => {
+    if (ibg.style.display !== 'flex') return;
+    const t = ev.target;
+    if (t === I('inv-scan') || (t.classList && t.classList.contains('inv-ck'))) return;
+    if (ev.key === 'Escape') { ibg.style.display = 'none'; return; }
+    const inp = I('inv-scan');
+    if (ev.key.length === 1) { ev.preventDefault(); ev.stopImmediatePropagation(); inp.value += ev.key; inp.focus(); }
+    else if (ev.key === 'Enter' || ev.key === 'Tab') { ev.preventDefault(); ev.stopImmediatePropagation(); const v = inp.value; inp.value = ''; inp.focus(); invLlegir(v); }
+  }, true);
 
   // ---------- esdeveniments ----------
   btn.onclick = obrir;
