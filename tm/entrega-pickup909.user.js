@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Entrega Pickup 909
 // @namespace    https://pickuppointandorra.com/
-// @version      1.2
-// @description  Entregues del Pickup a Mensatrans: nom + DNI i lectura d'etiquetes amb la pistola (busca 45 dies, etiqueta Mensatrans o transportista)
+// @version      1.3
+// @description  Entregues del Pickup a Mensatrans: nom + DNI i lectura d'etiquetes amb la pistola (busca 45 dies, etiqueta Mensatrans o transportista), total a cobrar i custòdia extra a la valoració
 // @match        https://app.mensatrans.com/*
 // @grant        none
 // @run-at       document-idle
@@ -20,6 +20,14 @@
   let cache = new Map();         // _id -> envio
   let carregat = 0;
   let llegits = [];              // {codi, env, estat, avis}
+  // Custòdia: dies inclosos i preu per dia extra (IVA inclòs) segons el tipus d'enviament
+  const IVA = 1.21;
+  const CUST_REF = 'CUST909';
+  const TIPUS = {
+    normal: { incl: 14, dia: 0.50, nom: 'paquet' },
+    gran:   { incl: 14, dia: 3.00, nom: 'paquet gran' },
+    palet:  { incl: 7,  dia: 3.00, nom: 'palet' }
+  };
 
   // ---------- estils ----------
   const css = `
@@ -47,6 +55,11 @@
   #ep909 .msg.e{background:#fde2e1;color:#922}
   #ep909 .msg.o{background:#dff5e6;color:#155d2c}
   #ep909 .del{cursor:pointer;color:#c0392b}
+  #ep909 #ep-total{display:none;margin:10px 0;padding:12px 16px;border-radius:10px;background:#0a7d3b;color:#fff;text-align:center}
+  #ep909 #ep-total .t{font:bold 46px Arial;letter-spacing:1px}
+  #ep909 #ep-total .d{font-size:14px;opacity:.95;margin-top:4px}
+  #ep909 .cu{color:#d35400;font-weight:bold;font-size:12px}
+  #ep909 td.imp{text-align:right;white-space:nowrap;font-weight:bold}
   #ep909 #ep-count{font-size:16px;background:#0a7d3b;color:#fff;border-radius:12px;padding:2px 10px;margin-left:8px}
   #ep909 #ep-last{margin-top:8px;padding:10px 12px;border-radius:6px;font-size:17px;font-weight:bold;display:none}
   #ep909 #ep-last.ok{display:block;background:#dff5e6;color:#155d2c}
@@ -69,6 +82,29 @@
     const m = descr(e).match(/REEMBOLSO[^=]*=\s*([\d.,]+)/i);
     return m ? parseFloat(m[1].replace(/\./g, '').replace(',', '.')) || parseFloat(m[1]) : 0;
   };
+
+  const eur = n => (Math.round(n * 100) / 100).toFixed(2).replace('.', ',') + ' €';
+  const r2 = n => Math.round(n * 100) / 100;
+  const baseSenseIva = e => +((e.valoracion && e.valoracion.importe) || 0);
+  const tipus = e => { const b = baseSenseIva(e); return b >= 15 ? 'palet' : b >= 5 ? 'gran' : 'normal'; };
+  const preuServei = e => r2(baseSenseIva(e) * IVA);
+  const jaCustodia = e => ((e.valoracion && e.valoracion.servicios) || []).some(l => l && l.referencia === CUST_REF);
+  function diesMagatzem(e) {
+    const f = e.fecha ? new Date(e.fecha) : null; if (!f || isNaN(f)) return 0;
+    const a = new Date(f.getFullYear(), f.getMonth(), f.getDate());
+    const h = new Date(); const b = new Date(h.getFullYear(), h.getMonth(), h.getDate());
+    return Math.max(0, Math.round((b - a) / 86400000));
+  }
+  function custodia(e) {
+    const t = TIPUS[tipus(e)], dies = diesMagatzem(e), extra = Math.max(0, dies - t.incl);
+    return { dies, extra, imp: jaCustodia(e) ? 0 : r2(extra * t.dia), t };
+  }
+  // Import a cobrar d'un enviament: si porta reemborsament, el total de l'etiqueta ja inclou el servei Pickup
+  function aCobrar(e) {
+    const re = reemb(e), c = custodia(e);
+    const servei = re > 0 ? 0 : preuServei(e);
+    return { servei, re, cust: c.imp, c, total: r2(servei + re + c.imp) };
+  }
 
   function scopeEntregues() {
     if (!window.angular) return null;
@@ -143,7 +179,8 @@
     <div id="ep-estat" class="msg o" style="display:none"></div>
     <input id="ep-scan" placeholder="Pica les etiquetes amb la pistola (Mensatrans o transportista)" autocomplete="off">
     <div id="ep-last"></div>
-    <table><thead><tr><th>#</th><th>Albarà / codi llegit</th><th>Destinatari</th><th>Descripció</th><th>Estat</th><th></th></tr></thead><tbody id="ep-body"></tbody></table>
+    <div id="ep-total"><div class="t" id="ep-total-t"></div><div class="d" id="ep-total-d"></div></div>
+    <table><thead><tr><th>#</th><th>Albarà / codi llegit</th><th>Destinatari</th><th>Descripció</th><th>Estat</th><th style="text-align:right">A cobrar</th><th></th></tr></thead><tbody id="ep-body"></tbody></table>
     <div id="ep-reem"></div>
     <div class="row"><input id="ep-nom" placeholder="Nom i cognoms de qui recull" autocomplete="off"><button class="b s" id="ep-dest">És el destinatari</button></div>
     <div class="row"><input id="ep-dni" placeholder="DNI / NIE / Passaport" autocomplete="off" style="max-width:300px"></div>
@@ -167,10 +204,21 @@
       if (x.estat === 'ok') est = noms.length > 1 ? '<span class="av">⚠ Destinatari diferent</span>' : '<span class="ok">✔ Llest</span>';
       else if (x.estat === 'entregat') est = '<span class="ko">✖ JA ENTREGAT</span>';
       else est = '<span class="ko">✖ No trobat</span>';
-      return `<tr class="${i === marca ? cls : ''}"><td><b>${i + 1}</b></td><td>${esc(e ? e.canalizacion.albaran : '')}<br><small style="color:#888">${esc(x.codi)}</small></td><td>${esc(e ? desti(e) : '')}</td><td>${esc(e ? descr(e) : '')}</td><td>${est}</td><td><span class="del" data-i="${i}">✕</span></td></tr>`;
+      let imp = '';
+      if (x.estat === 'ok') {
+        const k = aCobrar(e);
+        imp = eur(k.total) + (k.c.extra > 0 ? `<br><span class="cu">+${eur(k.cust)} custòdia (${k.c.dies} dies, ${k.c.extra} extra)</span>` : `<br><small style="color:#888">${k.c.dies} dies</small>`);
+      }
+      return `<tr class="${i === marca ? cls : ''}"><td><b>${i + 1}</b></td><td>${esc(e ? e.canalizacion.albaran : '')}<br><small style="color:#888">${esc(x.codi)}</small></td><td>${esc(e ? desti(e) : '')}</td><td>${esc(e ? descr(e) : '')}</td><td>${est}</td><td class="imp">${imp}</td><td><span class="del" data-i="${i}">✕</span></td></tr>`;
     }).join('');
     const tot = valids.reduce((a, x) => a + reemb(x.env), 0);
-    $('ep-reem').innerHTML = tot > 0 ? `<div class="reem">💶 <b>COBRAR REEMBORSAMENT: ${tot.toFixed(2).replace('.', ',')} €</b> (${valids.filter(x => reemb(x.env) > 0).length} paquet/s)</div>` : '';
+    $('ep-reem').innerHTML = tot > 0 ? `<div class="reem">💶 Inclou <b>REEMBORSAMENT: ${tot.toFixed(2).replace('.', ',')} €</b> (${valids.filter(x => reemb(x.env) > 0).length} paquet/s)</div>` : '';
+    const K = valids.map(x => aCobrar(x.env));
+    const sum = f => r2(K.reduce((a, k) => a + f(k), 0));
+    const total = sum(k => k.total), sServ = sum(k => k.servei), sRe = sum(k => k.re), sCu = sum(k => k.cust);
+    $('ep-total').style.display = valids.length ? 'block' : 'none';
+    $('ep-total-t').textContent = 'A COBRAR: ' + eur(total);
+    $('ep-total-d').textContent = [`${valids.length} enviament${valids.length === 1 ? '' : 's'}`, sServ ? 'serveis ' + eur(sServ) : '', sRe ? 'reemborsaments ' + eur(sRe) : '', sCu ? 'custòdia extra ' + eur(sCu) : ''].filter(Boolean).join(' · ');
     $('ep-ok').textContent = `CONFIRMAR ENTREGA (${valids.length})`;
     validar();
   }
@@ -241,10 +289,35 @@
       await carregar(s, true);
       const fets = ids.filter(id => cache.get(id) && ultimEstat(cache.get(id)) === 'ENTREGADO');
       const tot = valids.reduce((a, x) => a + reemb(x.env), 0);
+      const totalCobrar = r2(valids.reduce((a, x) => a + aCobrar(x.env).total, 0));
+      // Custòdia extra: una línia a la valoració de cada enviament que passa dels dies inclosos (només un cop)
+      let custOk = 0, custKo = [];
+      for (const x of valids) {
+        const c = custodia(x.env);
+        if (!(c.extra > 0 && c.imp > 0)) continue;
+        const net = r2(c.imp / IVA);
+        const linia = {
+          nombre: `CUSTÒDIA ${c.extra} DIES EXTRA (${c.t.nom})`, referencia: CUST_REF,
+          importe: net, coste: 0, v: c.extra, manual: true,
+          descripcion: `${c.dies} dies al Pickup, ${c.t.incl} inclosos, ${c.t.dia.toFixed(2).replace('.', ',')} €/dia IVA inclòs`,
+          info: [`dies: ${c.dies}`, `inclosos: ${c.t.incl}`, `extra: ${c.extra}`]
+        };
+        try {
+          await rpc(s, 'update', { args: { coleccion: 'envios', ids: [x.env._id], update: { $push: { 'valoracion.servicios': linia }, $inc: { 'valoracion.importe': net, 'valoracion.portes': net, 'valoracion.beneficio': net } } } });
+        } catch (_) {}
+      }
+      if (valids.some(x => custodia(x.env).imp > 0)) {
+        await carregar(s, true);
+        for (const x of valids) {
+          if (!(custodia(x.env).imp > 0)) continue;
+          const n = cache.get(x.env._id);
+          if (n && jaCustodia(n)) custOk++; else custKo.push(x.env.canalizacion.albaran);
+        }
+      }
       if (fets.length === ids.length) {
         const albs = valids.map(x => x.env.canalizacion.albaran).join(', ');
         llegits = []; $('ep-nom').value = ''; $('ep-dni').value = ''; ultima('', ''); pintar();
-        missatge(`✔ ${fets.length} paquet/s entregat/s a ${esc(nom)} (${esc(albs)}).` + (tot > 0 ? `<br><b>Recorda cobrar ${tot.toFixed(2).replace('.', ',')} € de reemborsament.</b>` : '') + '<br>Fes el tiquet a la Caixa.', 'o');
+        missatge(`✔ ${fets.length} paquet/s entregat/s a ${esc(nom)} (${esc(albs)}).<br><b style="font-size:20px">COBRA ${eur(totalCobrar)}</b>` + (tot > 0 ? ` (inclou ${eur(tot)} de reemborsament)` : '') + (custOk ? `<br>Custòdia extra afegida a la valoració de ${custOk} enviament/s.` : '') + (custKo.length ? `<br><span style="color:#922">⚠ No s'ha pogut afegir la custòdia a: ${esc(custKo.join(', '))}. Afegeix-la a mà a Valoración.</span>` : '') + '<br>Fes el tiquet a la Caixa.', 'o');
         try { if (typeof s.buscar === 'function') s.buscar(); } catch (_) {}
       } else {
         missatge(`⚠ Només ${fets.length} de ${ids.length} han quedat entregats. Revisa'ls a la fitxa.`, 'e');
