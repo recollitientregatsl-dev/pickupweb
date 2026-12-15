@@ -1,0 +1,37 @@
+{
+ "id": "/taulell-magatzem/",
+ "name": "Pickup Magatzem",
+ "short_name": "Pickup Magatzem",
+ "lang": "ca",
+ "start_url": "/taulell-magatzem/",
+ "scope": "/taulell-magatzem/",
+ "display": "browser",
+ "theme_color": "#f28c1e",
+ "background_color": "#ffffff",
+ "icons": [
+  {
+   "src": "/icona-nau-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "/icona-nau-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "maskable"
+  },
+  {
+   "src": "/icona-nau-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "/icona-nau-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}

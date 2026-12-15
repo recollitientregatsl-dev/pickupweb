@@ -1,0 +1,37 @@
+{
+ "id": "/taulell/",
+ "name": "Pickup Point",
+ "short_name": "Pickup Point",
+ "lang": "ca",
+ "start_url": "/taulell/",
+ "scope": "/taulell/",
+ "display": "browser",
+ "theme_color": "#1f5fbf",
+ "background_color": "#ffffff",
+ "icons": [
+  {
+   "src": "/icona-pickup-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "/icona-pickup-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "maskable"
+  },
+  {
+   "src": "/icona-pickup-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "/icona-pickup-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
