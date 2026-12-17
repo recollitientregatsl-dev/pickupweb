@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Ha arribat el meu paquet? – Pickup Point Andorra</title>
+<link rel="icon" href="/icona-pickup-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{--brand:#C23D32;--navy:#163832;--mid:#1F4D44;--light:#F1E4C8;--white:#FFFBF2;--text:#26221B;--muted:#62594D;--border:#DCC9A6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--light);color:var(--text);font:17px/1.5 Inter,system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px;background:var(--navy);color:var(--white)}
+header a{color:inherit;text-decoration:none;font:700 18px 'Space Grotesk',sans-serif}
+header select{width:auto;padding:6px 8px;font-size:15px;min-height:0}
+main{max-width:520px;margin:0 auto;padding:28px 18px 48px}
+h1{font:700 30px/1.15 'Space Grotesk',sans-serif;margin:0 0 20px;text-wrap:balance}
+.tabs{display:flex;gap:8px;margin-bottom:14px}
+.tabs button{flex:1;padding:12px 8px;border:1.5px solid var(--mid);border-radius:10px;background:transparent;color:var(--mid);font:600 15px Inter,sans-serif;cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--mid);color:var(--white)}
+label{display:block;font-weight:600;font-size:15px;margin:14px 0 5px}
+input,select{width:100%;min-height:50px;padding:10px 13px;font:17px Inter,sans-serif;color:var(--text);background:var(--white);border:1.5px solid var(--border);border-radius:10px}
+:focus-visible{outline:3px solid #F2A93B;outline-offset:2px}
+small{display:block;color:var(--muted);font-size:14px;margin-top:5px}
+#ok{width:100%;min-height:52px;margin-top:20px;border:0;border-radius:999px;background:var(--brand);color:#fff;font:600 17px Inter,sans-serif;cursor:pointer}
+#ok:disabled{opacity:.6;cursor:wait}
+[hidden]{display:none!important}
+#res{margin-top:24px}
+.r{background:var(--white);border:1.5px solid var(--border);border-radius:14px;padding:18px}
+.r.si{border-color:var(--mid)}
+.r h2{font:700 21px/1.25 'Space Grotesk',sans-serif;margin:0 0 6px}
+.r p{margin:6px 0}
+.p{border-top:1px solid var(--border);padding-top:12px;margin-top:12px}
+.p b{display:block}
+.r a,footer a{color:var(--mid);font-weight:600}
+footer{max-width:520px;margin:0 auto;padding:0 18px 40px;color:var(--muted);font-size:14px}
+</style>
+</head>
+<body>
+<header><a href="/">Pickup Point Andorra</a>
+<select id="lang" aria-label="Idioma"><option value="ca">CA</option><option value="es">ES</option><option value="en">EN</option><option value="fr">FR</option><option value="ru">RU</option></select></header>
+<main>
+<h1 data-t="h1"></h1>
+<div class="tabs"><button type="button" id="b-nom" aria-pressed="true" data-t="tNom"></button><button type="button" id="b-ref" aria-pressed="false" data-t="tRef"></button></div>
+<form id="f" novalidate>
+<div id="c-nom">
+<label for="nom" data-t="nom"></label><input id="nom" autocomplete="name">
+<label for="tel" data-t="tel"></label><input id="tel" inputmode="numeric" maxlength="4" autocomplete="off"><small data-t="telH"></small>
+</div>
+<div id="c-ref" hidden><label for="ref" data-t="ref"></label><input id="ref" autocomplete="off" autocapitalize="characters" spellcheck="false"><small data-t="refH"></small></div>
+<button id="ok" data-t="ok"></button>
+</form>
+<div id="res" role="status" aria-live="polite"></div>
+</main>
+<footer><span data-t="peu"></span> <a href="https://wa.me/34699958728">WhatsApp</a></footer>
+<script>
+// La consulta la respon l'Apps Script "PICKUP - Consulta Gieles" (nomes lectura). Si se'n canvia el text de resposta, cal revisar llegeix().
+const API='https://script.google.com/macros/s/AKfycbwtaU7p6jLRqtQSiorJufSKcpIzOdcgCAOvx9obzdlFJzNi6yYpKSBlFSIWRIOElgQ/exec';
+const T={
+ca:{h1:'Ha arribat el meu paquet?',tNom:'Pel meu nom',tRef:'Pel número',nom:'Nom i cognom',tel:'4 últimes xifres del telèfon',telH:'El telèfon amb què et vas registrar al Pickup Point.',ref:'Número de seguiment',refH:'El del transportista original: Amazon, SEUR, Correos…',ok:'Consultar',wait:'Consultant…',peu:'Tens algun dubte? Escriu-nos per',
+si1:'Ja el pots recollir!',siN:n=>`Tens ${n} paquets per recollir!`,paq:'Paquet',bul:'bultos',arr:'Arribat el',fins:"Te'l guardem sense cost addicional fins al",ext:'Ja ha passat el termini inclòs.',imp:'Import previst avui',pk:"Recull-lo al Pickup Point: Av. Valls d'Andorra 18, La Seu d'Urgell. De dilluns a divendres, de 9 a 14 h i de 16 a 19 h.",nau:"Recull-lo a la nau GLS: Nau 6, Centre Industrial Lleteries, La Seu d'Urgell. De dilluns a divendres, de 9 a 14 h i de 16 a 18 h.",esp:'Els dies 24 i 31 de desembre només obrim de 9 a 14 h.',dni:"Porta el DNI o passaport.",
+NO:['Encara no consta','Els paquets que arriben avui es poden estar processant. Quan el puguis recollir, rebràs un correu de puntpickup@gmail.com. Mira també el correu brossa.'],EN:['Ja consta com a entregat','Si no el tens, escriu-nos.'],LO:['És al locker','Has rebut un avís amb les instruccions per obrir-lo.'],GLS:['És un enviament de GLS','Consulta\'l amb el seguiment de GLS.'],CL:['No trobem aquestes dades','Revisa el nom i les xifres, o prova amb el número de seguiment. Han de ser les dades del teu registre.'],CF:['Ho hem de mirar nosaltres',"Pot haver-hi un paquet teu, però ho hem de confirmar. Escriu-nos i t'ho diem."],MI:['Massa intents','Prova amb el número de seguiment o torna-ho a provar d\'aquí a una hora.'],FD:['Falten dades','Omple tots els camps.'],ER:['Ara no ho podem consultar','Torna-ho a provar d\'aquí a uns minuts.'],mes:'També hi pot haver algun paquet anterior teu. Pregunta-ho en recollir.'},
+es:{h1:'¿Ha llegado mi paquete?',tNom:'Por mi nombre',tRef:'Por el número',nom:'Nombre y apellido',tel:'4 últimas cifras del teléfono',telH:'El teléfono con el que te registraste en el Pickup Point.',ref:'Número de seguimiento',refH:'El del transportista original: Amazon, SEUR, Correos…',ok:'Consultar',wait:'Consultando…',peu:'¿Alguna duda? Escríbenos por',
+si1:'¡Ya lo puedes recoger!',siN:n=>`¡Tienes ${n} paquetes para recoger!`,paq:'Paquete',bul:'bultos',arr:'Llegó el',fins:'Te lo guardamos sin coste adicional hasta el',ext:'Ya ha pasado el plazo incluido.',imp:'Importe previsto hoy',pk:"Recógelo en el Pickup Point: Av. Valls d'Andorra 18, La Seu d'Urgell. De lunes a viernes, de 9 a 14 h y de 16 a 19 h.",nau:"Recógelo en la nave GLS: Nau 6, Centre Industrial Lleteries, La Seu d'Urgell. De lunes a viernes, de 9 a 14 h y de 16 a 18 h.",esp:'Los días 24 y 31 de diciembre solo abrimos de 9 a 14 h.',dni:'Trae tu DNI o pasaporte.',
+NO:['Todavía no consta','Los paquetes que llegan hoy pueden estar procesándose. Cuando lo puedas recoger, recibirás un correo de puntpickup@gmail.com. Mira también el correo no deseado.'],EN:['Ya consta como entregado','Si no lo tienes, escríbenos.'],LO:['Está en el locker','Has recibido un aviso con las instrucciones para abrirlo.'],GLS:['Es un envío de GLS','Consúltalo con el seguimiento de GLS.'],CL:['No encontramos estos datos','Revisa el nombre y las cifras, o prueba con el número de seguimiento. Deben ser los datos de tu registro.'],CF:['Lo tenemos que mirar nosotros','Puede haber un paquete tuyo, pero lo tenemos que confirmar. Escríbenos y te lo decimos.'],MI:['Demasiados intentos','Prueba con el número de seguimiento o vuelve a intentarlo dentro de una hora.'],FD:['Faltan datos','Rellena todos los campos.'],ER:['Ahora no lo podemos consultar','Vuelve a intentarlo en unos minutos.'],mes:'También puede haber algún paquete tuyo anterior. Pregúntalo al recoger.'},
+en:{h1:'Has my parcel arrived?',tNom:'By name',tRef:'By number',nom:'First and last name',tel:'Last 4 digits of your phone',telH:'The phone number you registered with at Pickup Point.',ref:'Tracking number',refH:'From the original carrier: Amazon, SEUR, Correos…',ok:'Check',wait:'Checking…',peu:'Any questions? Message us on',
+si1:'Ready to collect!',siN:n=>`You have ${n} parcels to collect!`,paq:'Parcel',bul:'pieces',arr:'Arrived on',fins:'We keep it at no extra cost until',ext:'The included storage period has ended.',imp:'Expected amount today',pk:"Collect it at Pickup Point: Av. Valls d'Andorra 18, La Seu d'Urgell. Monday to Friday, 9:00–14:00 and 16:00–19:00.",nau:"Collect it at the GLS depot: Nau 6, Centre Industrial Lleteries, La Seu d'Urgell. Monday to Friday, 9:00–14:00 and 16:00–18:00.",esp:'On 24 and 31 December we are only open 9:00–14:00.',dni:'Please bring your ID or passport.',
+NO:['Not registered yet','Parcels arriving today may still be being processed. When yours is ready, you will get an email from puntpickup@gmail.com. Check your spam folder too.'],EN:['Already marked as collected','If you do not have it, message us.'],LO:['It is in the locker','You have been sent instructions to open it.'],GLS:['This is a GLS shipment','Please use GLS tracking.'],CL:['We cannot find these details','Check the name and digits, or try the tracking number. They must match your registration.'],CF:['We need to check this ourselves','There may be a parcel for you, but we need to confirm it. Message us and we will let you know.'],MI:['Too many attempts','Try the tracking number, or try again in an hour.'],FD:['Missing details','Please fill in every field.'],ER:['We cannot check right now','Please try again in a few minutes.'],mes:'There may also be an earlier parcel of yours. Ask when you collect.'},
+fr:{h1:'Mon colis est-il arrivé ?',tNom:'Par mon nom',tRef:'Par le numéro',nom:'Prénom et nom',tel:'4 derniers chiffres du téléphone',telH:'Le téléphone de votre inscription au Pickup Point.',ref:'Numéro de suivi',refH:'Celui du transporteur d’origine : Amazon, SEUR, Correos…',ok:'Vérifier',wait:'Vérification…',peu:'Une question ? Écrivez-nous sur',
+si1:'Vous pouvez venir le chercher !',siN:n=>`Vous avez ${n} colis à retirer !`,paq:'Colis',bul:'pièces',arr:'Arrivé le',fins:'Nous le gardons sans frais supplémentaires jusqu’au',ext:'Le délai inclus est dépassé.',imp:'Montant prévu aujourd’hui',pk:"À retirer au Pickup Point : Av. Valls d'Andorra 18, La Seu d'Urgell. Du lundi au vendredi, 9 h–14 h et 16 h–19 h.",nau:"À retirer à l’entrepôt GLS : Nau 6, Centre Industrial Lleteries, La Seu d'Urgell. Du lundi au vendredi, 9 h–14 h et 16 h–18 h.",esp:'Les 24 et 31 décembre, ouvert uniquement de 9 h à 14 h.',dni:'Apportez une pièce d’identité.',
+NO:['Pas encore enregistré','Les colis arrivés aujourd’hui peuvent être en cours de traitement. Dès qu’il sera prêt, vous recevrez un e-mail de puntpickup@gmail.com. Regardez aussi vos spams.'],EN:['Déjà indiqué comme remis','Si vous ne l’avez pas, écrivez-nous.'],LO:['Il est dans le locker','Vous avez reçu les instructions pour l’ouvrir.'],GLS:['C’est un envoi GLS','Consultez le suivi GLS.'],CL:['Données introuvables','Vérifiez le nom et les chiffres, ou essayez le numéro de suivi. Ce doit être les données de votre inscription.'],CF:['Nous devons vérifier','Il y a peut-être un colis pour vous, mais nous devons le confirmer. Écrivez-nous.'],MI:['Trop de tentatives','Essayez le numéro de suivi ou réessayez dans une heure.'],FD:['Données manquantes','Remplissez tous les champs.'],ER:['Vérification impossible pour le moment','Réessayez dans quelques minutes.'],mes:'Il peut aussi y avoir un colis antérieur. Demandez lors du retrait.'},
+ru:{h1:'Моя посылка прибыла?',tNom:'По имени',tRef:'По номеру',nom:'Имя и фамилия',tel:'Последние 4 цифры телефона',telH:'Телефон, указанный при регистрации в Pickup Point.',ref:'Номер отслеживания',refH:'Номер исходного перевозчика: Amazon, SEUR, Correos…',ok:'Проверить',wait:'Проверяем…',peu:'Есть вопросы? Напишите нам в',
+si1:'Посылку можно забрать!',siN:n=>`Посылок к выдаче: ${n}`,paq:'Посылка',bul:'мест',arr:'Прибыла',fins:'Храним без доплаты до',ext:'Включённый срок хранения истёк.',imp:'Ориентировочная сумма на сегодня',pk:"Получение в Pickup Point: Av. Valls d'Andorra 18, La Seu d'Urgell. Пн–пт, 9:00–14:00 и 16:00–19:00.",nau:"Получение на складе GLS: Nau 6, Centre Industrial Lleteries, La Seu d'Urgell. Пн–пт, 9:00–14:00 и 16:00–18:00.",esp:'24 и 31 декабря работаем только с 9:00 до 14:00.',dni:'Возьмите удостоверение личности или паспорт.',
+NO:['Пока не зарегистрирована','Посылки, прибывшие сегодня, могут ещё обрабатываться. Когда посылку можно будет забрать, вы получите письмо с puntpickup@gmail.com. Проверьте и папку «Спам».'],EN:['Отмечена как выданная','Если вы её не получили, напишите нам.'],LO:['Посылка в локере','Вам отправлена инструкция по открытию.'],GLS:['Это отправление GLS','Проверьте его через отслеживание GLS.'],CL:['Данные не найдены','Проверьте имя и цифры или попробуйте номер отслеживания. Данные должны совпадать с регистрацией.'],CF:['Нам нужно проверить','Возможно, для вас есть посылка, но это нужно подтвердить. Напишите нам.'],MI:['Слишком много попыток','Попробуйте номер отслеживания или повторите через час.'],FD:['Не хватает данных','Заполните все поля.'],ER:['Сейчас проверить не удаётся','Попробуйте через несколько минут.'],mes:'Возможно, есть и более ранняя посылка. Спросите при получении.'}};
+const $=i=>document.getElementById(i);let L='ca',mode='nom',darrer=null;
+const CODIS={'ENCARA NO CONSTA':'NO','ENTREGAT':'EN','DIPOSITAT AL LOCKER':'LO','ES UN ENVIAMENT GLS':'GLS','CLIENT NO TROBAT':'CL','CAL CONFIRMAR-HO':'CF','MASSA INTENTS':'MI','FALTEN DADES':'FD'};
+function idioma(l){L=T[l]?l:'ca';document.documentElement.lang=L;$('lang').value=L;document.querySelectorAll('[data-t]').forEach(e=>e.textContent=T[L][e.dataset.t]);document.title=T[L].h1+' – Pickup Point Andorra';try{localStorage.setItem('estat-lang',L)}catch(_){}if(darrer)pinta(darrer)}
+function posa(m){mode=m;for(const x of['nom','ref']){$('c-'+x).hidden=x!==m;$('b-'+x).setAttribute('aria-pressed',x===m)}$('res').textContent='';darrer=null}
+function el(t,x,c){const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e}
+function llegeix(t){const c=(t.match(/^RESULTAT: ([^\n(]+)/)||[])[1];if(!c)return{k:'ER'};if(!c.startsWith('DISPONIBLE'))return{k:CODIS[c.trim()]||'ER'};
+ return{k:'SI',mes:/enviaments anteriors/.test(t),p:t.split('\n').filter(l=>l.startsWith('- ')).map(l=>{const g=r=>(l.match(r)||[])[1]||'';return{t:g(/^- ([^|(]+)/).trim(),b:g(/\((\d+) bultos\)/),d:g(/arribat el ([\d/]+)/),nau:/NAU GLS/.test(l),f:g(/fins al ([\d/]+)/),x:/termini inclos/.test(l),i:g(/a pagar avui: ([\d,]+)/)}})}}
+function pinta(r){darrer=r;const t=T[L],b=$('res');b.textContent='';const c=el('div','','r'+(r.k==='SI'?' si':''));b.append(c);
+ if(r.k!=='SI'){c.append(el('h2',t[r.k][0]),el('p',t[r.k][1]));return}
+ c.append(el('h2',r.p.length===1?t.si1:t.siN(r.p.length)));
+ for(const x of r.p){const d=el('div','','p');d.append(el('b',(x.t==='Paquet'?t.paq:x.t)+(x.b?` (${x.b} ${t.bul})`:'')),el('span',`${t.arr} ${x.d}. `+(x.f?`${t.fins} ${x.f}.`:x.x?t.ext:'')));if(x.i)d.append(el('p',`${t.imp}: ${x.i} €`));c.append(d)}
+ const d=el('div','','p');if(r.p.some(x=>!x.nau))d.append(el('p',t.pk));if(r.p.some(x=>x.nau))d.append(el('p',t.nau));if(new Date()<new Date('2027-01-01'))d.append(el('p',t.esp));d.append(el('p',t.dni));if(r.mes)d.append(el('p',t.mes));c.append(d)}
+$('f').onsubmit=async e=>{e.preventDefault();const q=new URLSearchParams();
+ if(mode==='ref'){const v=$('ref').value.trim();if(v.length<6)return pinta({k:'FD'});q.set('ref',v)}
+ else{const n=$('nom').value.trim(),f=$('tel').value.replace(/\D/g,'');if(!n||f.length!==4)return pinta({k:'FD'});q.set('nom',n);q.set('tel',f)}
+ $('ok').disabled=true;$('ok').textContent=T[L].wait;$('res').textContent='';darrer=null;
+ try{const r=await fetch(API+'?'+q,{credentials:'omit'});pinta(llegeix(await r.text()))}catch(_){pinta({k:'ER'})}
+ $('ok').disabled=false;$('ok').textContent=T[L].ok;$('res').scrollIntoView({block:'nearest',behavior:'smooth'})};
+$('b-nom').onclick=()=>posa('nom');$('b-ref').onclick=()=>posa('ref');$('lang').onchange=e=>idioma(e.target.value);
+let l0='';try{l0=localStorage.getItem('estat-lang')}catch(_){}idioma(new URLSearchParams(location.search).get('l')||l0||(navigator.language||'ca').slice(0,2));
+</script>
+</body>
+</html>
