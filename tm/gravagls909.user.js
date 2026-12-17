@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gravador GLS 909
 // @namespace    recollit-entregat-909
-// @version      1.3
+// @version      1.4
 // @description  PC del Pickup: grava a Atlas els enviaments GLS fets a la pestanya Enviar GLS de la web i n'imprimeix l'etiqueta. Cal tenir una pestanya d'Atlas oberta i amb la sessio iniciada
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
@@ -11,7 +11,7 @@
 // ==/UserScript==
 
 // ===== GRAVADOR GLS 909 (17/12/2026) =====
-// Agafa de la cua de la web del Pickup els enviaments GLS, els grava a Atlas (client 909/3 OPEN SEU) i n'envia l'etiqueta en PDF a la web, que la imprimeix al PC del Pickup.
+// Agafa de la cua de la web del Pickup els enviaments GLS, els grava a Atlas (client 909/3 OPEN SEU o, si és de facturació, la fitxa d'Atlas triada a la web) i n'envia l'etiqueta en PDF a la web, que la imprimeix al PC del Pickup.
 // Cada 4 minuts comprova (i manté viva) la sessió d'Atlas: si ha caducat, no agafa cap enviament.
 // Només funciona al PC que té la clau desada (localStorage PS909_CLAU) i en una sola pestanya alhora. Un enviament agafat no es repeteix mai sol.
 const GRAVAGLS909=function(){
@@ -28,7 +28,7 @@ function model(r,d,pob,plz,tok,cola){const A=o=>Object.assign({Pais:{Iata:'ES',N
 return {Expedicion:{CodExp:'',Fecha:z(h.getDate())+'/'+z(h.getMonth()+1)+'/'+h.getFullYear(),Portes:'P',Bultos:n,Peso:co(d.kg),Volumen:co(d.vol||0),CodServicio:s[0],CodHorario:s[1],FEDEXTipoMoneda:'EUR',FEDEXTipoContenido:'NON_DOCUMENTS',FEDEXSeguroVoluntario:false,FEDEXEdt:false,PersonaContacto:'',CodPlazaOrg:909,CodPlazaDst:plz,DNINomb:0,AlbaranCliente:false,NoDevolucion:true,Retorno:0,
 Origen:A({Nombre:d.rnom,Calle:"AV VALLS D'ANDORRA 18",Localidad:"LA SEU D'URGELL",CodigoPostal:'25700',Telefono:d.rtel||'973354499'}),
 Destino:A({Codigo:'',Nombre:d.nom,Calle:d.adreca,Localidad:pob,CodigoPostal:d.cp,Contacto:d.contacte,Telefono:d.tel,Movil:/^(\+?34)?[67]/.test(d.tel)?d.tel:'',Email:d.email,Observaciones:d.obs}),
-Cliente:{CodPlaza:'909',Codigo:'3'},ClienteRed:{CodPlaza:'909',Codigo:'7115'},Referencias:[{Valor:r.id,Tipo:'C'}],DetalleBultos:Array.from({length:n},(_,i)=>({IDBulto:i+1,Peso:co(Math.round(d.kg/n*100)/100),X:0,Y:0,Z:0})),Mensajero:{Codigo:'',Plaza:0},CodRecogida:'',CodCola:cola},__RequestVerificationToken:tok};}
+Cliente:{CodPlaza:'909',Codigo:d.cli||'3'},ClienteRed:{CodPlaza:'909',Codigo:'7115'},Referencias:[{Valor:r.id,Tipo:'C'}],DetalleBultos:Array.from({length:n},(_,i)=>({IDBulto:i+1,Peso:co(Math.round(d.kg/n*100)/100),X:0,Y:0,Z:0})),Mensajero:{Codigo:'',Plaza:0},CodRecogida:'',CodCola:cola},__RequestVerificationToken:tok};}
 const llista=v=>(v.lista||[]).map(x=>x.Descripcion).join('; ');
 async function prepara(r,cola){const d=JSON.parse(r.dades),L=((await get('/Grabacion/HelpLocalidadesCP?codpais=34&search='+encodeURIComponent(d.cp)))||[]).map(String).filter(x=>x.startsWith(d.cp)).map(x=>x.slice(x.indexOf(' - ')+3).trim());
 if(!L.length)throw new Error('Atlas no reconeix el codi postal '+d.cp);
@@ -42,9 +42,12 @@ let g;try{g=await post('/Grabacion/Grabar',P.m);}catch(e){await api({a:'glsd',id
 if(g&&+g.codexp>0&&!(g.errores>0)){await api({a:'glsd',id:r.id,estat:'gravat',exp:String(g.codexp),nota:P.avis});try{await etiqueta(g.codexp);}catch(e){S.err='Etiqueta '+g.codexp+': '+(e.message||e);}}
 else if(g&&g.errores>0)await api({a:'glsd',id:r.id,estat:'error',nota:llista(g)||'Atlas ha donat error'});
 else await api({a:'glsd',id:r.id,estat:'gravant',nota:'Resposta d\'Atlas sense número: '+JSON.stringify(g||'').slice(0,200)});}
+// Un cop al dia porta a la web la llista de clients d'Atlas de l'agència (codi i nom). Atlas en dona 200 per cerca com a màxim: si n'hi ha més, s'afina lletra a lletra.
+async function clients(){const M={},AB='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';const f=async q=>{const L=((await get('/Grabacion/HelpClientesDirectos?search='+encodeURIComponent(q)))||[]).filter(x=>+x.CodPlaza===909);L.forEach(x=>{M[x.CodCli]=String(x.Nombre||'').replace(/\s+/g,' ').trim();});if(L.length>=200&&q.length<2)for(const c of AB)await f(q+c);};
+await f('');const l=Object.entries(M).filter(x=>x[1]);if(l.length<50)throw new Error('Llista de clients massa curta');const r=await api({a:'glsc',l});if(!r||!r.ok)throw new Error((r&&r.error)||'clients');return l.length;}
 let ocupat=false,ses=0;
-async function volta(){if(ocupat)return;const h=new Date(),n=h.getHours();if(h.getDay()===0||n<8||n>=20)return;ocupat=true;try{if(Date.now()-ses>24e4){await token();ses=Date.now();S.err='';}const r=await api({a:'glsn',v:13});S.ult=Date.now();if(r&&r.ok&&r.env)await grava(r.env);else if(r&&r.ok&&r.etq)await etiqueta(r.etq);}catch(e){S.err=String(e.message||e);if(/sessi/.test(S.err))ses=0;}ocupat=false;}
-const S=window.GRAVAGLS={v:'1.3',prepara,volta,ult:0,err:''};
+async function volta(){if(ocupat)return;const h=new Date(),n=h.getHours();if(h.getDay()===0||n<8||n>=20)return;ocupat=true;try{if(Date.now()-ses>24e4){await token();ses=Date.now();S.err='';}const r=await api({a:'glsn',v:14});S.ult=Date.now();if(r&&r.ok&&r.env)await grava(r.env);else if(r&&r.ok&&r.etq)await etiqueta(r.etq);else if(r&&r.ok&&r.cli)await clients();}catch(e){S.err=String(e.message||e);if(/sessi/.test(S.err))ses=0;}ocupat=false;}
+const S=window.GRAVAGLS={v:'1.4',prepara,clients,volta,ult:0,err:''};
 navigator.locks.request('gravagls909',()=>new Promise(()=>{S.actiu=true;let w=null;try{w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(1),6000)'])));w.onmessage=volta;}catch(e){setInterval(volta,6000);}volta();}));
 };
 GRAVAGLS909();
