@@ -742,6 +742,11 @@ footer a:hover { opacity: 1; }
   </div>
 </header>
 
+<!-- AVÍS HORARI NADAL 2026 (s'amaga sol el 31/12/2026 a les 14 h) -->
+<style>#avisNadal{background:#163832;color:#fff;text-align:center;padding:12px 20px;font-size:.98rem;font-weight:600;line-height:1.45}#avisNadal span{display:none}html:lang(ca) #avisNadal .ca,html:lang(es) #avisNadal .es,html:lang(en) #avisNadal .en,html:lang(fr) #avisNadal .fr,html:lang(ru) #avisNadal .ru{display:inline}</style>
+<div id="avisNadal" role="status"><span class="ca">Horari especial: els dies 24 i 31 de desembre obrim de 9 a 14 h. Tarda tancat.</span><span class="es">Horario especial: los días 24 y 31 de diciembre abrimos de 9 a 14 h. Tarde cerrado.</span><span class="en">Special hours: on 24 and 31 December we are open from 9:00 to 14:00. Closed in the afternoon.</span><span class="fr">Horaires spéciaux : les 24 et 31 décembre, nous sommes ouverts de 9 h à 14 h. Fermé l'après-midi.</span><span class="ru">Особый график: 24 и 31 декабря мы работаем с 9:00 до 14:00. После обеда закрыто.</span></div>
+<script>if(Date.now()>=Date.parse('2026-12-31T14:00:00+01:00'))document.getElementById('avisNadal').remove();</script>
+
 <!-- ════ HERO ════ -->
 <section class="hero" id="top">
   <div class="container">
