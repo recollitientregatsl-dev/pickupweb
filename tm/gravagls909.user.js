@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gravador GLS 909
 // @namespace    recollit-entregat-909
-// @version      1.2
+// @version      1.3
 // @description  PC del Pickup: grava a Atlas els enviaments GLS fets a la pestanya Enviar GLS de la web i n'imprimeix l'etiqueta. Cal tenir una pestanya d'Atlas oberta i amb la sessio iniciada
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
@@ -43,8 +43,8 @@ if(g&&+g.codexp>0&&!(g.errores>0)){await api({a:'glsd',id:r.id,estat:'gravat',ex
 else if(g&&g.errores>0)await api({a:'glsd',id:r.id,estat:'error',nota:llista(g)||'Atlas ha donat error'});
 else await api({a:'glsd',id:r.id,estat:'gravant',nota:'Resposta d\'Atlas sense número: '+JSON.stringify(g||'').slice(0,200)});}
 let ocupat=false,ses=0;
-async function volta(){if(ocupat)return;const h=new Date(),n=h.getHours();if(h.getDay()===0||n<8||n>=20)return;ocupat=true;try{if(Date.now()-ses>24e4){await token();ses=Date.now();S.err='';}const r=await api({a:'glsn'});S.ult=Date.now();if(r&&r.ok&&r.env)await grava(r.env);else if(r&&r.ok&&r.etq)await etiqueta(r.etq);}catch(e){S.err=String(e.message||e);if(/sessi/.test(S.err))ses=0;}ocupat=false;}
-const S=window.GRAVAGLS={v:'1.2',prepara,volta,ult:0,err:''};
+async function volta(){if(ocupat)return;const h=new Date(),n=h.getHours();if(h.getDay()===0||n<8||n>=20)return;ocupat=true;try{if(Date.now()-ses>24e4){await token();ses=Date.now();S.err='';}const r=await api({a:'glsn',v:13});S.ult=Date.now();if(r&&r.ok&&r.env)await grava(r.env);else if(r&&r.ok&&r.etq)await etiqueta(r.etq);}catch(e){S.err=String(e.message||e);if(/sessi/.test(S.err))ses=0;}ocupat=false;}
+const S=window.GRAVAGLS={v:'1.3',prepara,volta,ult:0,err:''};
 navigator.locks.request('gravagls909',()=>new Promise(()=>{S.actiu=true;let w=null;try{w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(1),6000)'])));w.onmessage=volta;}catch(e){setInterval(volta,6000);}volta();}));
 };
 GRAVAGLS909();
