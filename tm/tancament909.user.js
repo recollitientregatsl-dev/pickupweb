@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tancament 909 (boto Atlas)
 // @namespace    recollit-entregat-909
-// @version      1.41
+// @version      1.42
 // @description  Tancament diari Atlas agencia 909: boto Executar/Simular. Tambe envia cada 2 h els GLS del ParcelShop a la web del Pickup i grava els enviaments GLS fets al taulell del Pickup
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
@@ -11,7 +11,7 @@
 // ==/UserScript==
 
 const TANC909=function(){
-const S=window.TANC={v:'1.41',res:null,step:'',running:false,done:new Set()};
+const S=window.TANC={v:'1.42',res:null,step:'',running:false,done:new Set()};
 const sl=ms=>new Promise(r=>setTimeout(r,ms));
 const z=n=>String(n).padStart(2,'0');
 const avui=()=>{const d=new Date();return z(d.getDate())+'/'+z(d.getMonth()+1)+'/'+d.getFullYear();};
@@ -362,6 +362,7 @@ SYNCPS909();
 
 // ===== GRAVADOR GLS 909 (17/12/2026) =====
 // Agafa de la cua de la web del Pickup els enviaments GLS, els grava a Atlas (client 909/3 OPEN SEU) i n'imprimeix l'etiqueta a la cua del Pickup (RECEPCIO-2).
+// Cada 4 minuts comprova (i manté viva) la sessió d'Atlas: si ha caducat, no agafa cap enviament.
 // Només funciona al PC que té la clau desada (localStorage PS909_CLAU) i en una sola pestanya alhora. Un enviament agafat no es repeteix mai sol.
 const GRAVAGLS909=function(){
 if(window.GRAVAGLS)return;const $=window.jQuery,K='PS909_CLAU',COLA=5598,URL_PS='https://script.google.com/macros/s/AKfycbyiKaK7NFLJ6LZmVSshBMeM9Y__67SjRbcl8aQxAHS8HnDxYyfFpSH1r2Tm6YI-NYs/exec';
@@ -372,7 +373,7 @@ const get=async u=>(await fetch(u,{credentials:'include'})).json();
 const net=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
 const clauPob=s=>net(s).split(' ').filter(w=>!['LA','EL','L','LES','LOS','LAS','ELS','DE','DEL','D','CASCO','URBANO'].includes(w)).sort().join(' ');
 const z=n=>String(n).padStart(2,'0'),co=x=>String(x).replace('.',',');
-async function token(){const t=await (await fetch('/Grabacion/Index',{credentials:'include'})).text(),m=t.match(/name="__RequestVerificationToken"[^>]*value="([^"]+)"/);if(!m)throw new Error('Atlas no té la sessió oberta');return m[1];}
+async function token(){const t=await (await fetch('/Grabacion/Index',{credentials:'include'})).text(),m=t.match(/name="__RequestVerificationToken"[^>]*value="([^"]+)"/);if(!m||!t.includes('cliente-directo'))throw new Error('Atlas no té la sessió oberta');return m[1];}
 function model(r,d,pob,plz,tok,cola){const A=o=>Object.assign({Pais:{Iata:'ES',Nombre:'ESPAÑA'},Departamento:'',NIF:'',Contacto:'',Telefono:'',Movil:'',Email:'',Observaciones:''},o),h=new Date(),n=d.bultos,s=r.servei.split('-');
 return {Expedicion:{CodExp:'',Fecha:z(h.getDate())+'/'+z(h.getMonth()+1)+'/'+h.getFullYear(),Portes:'P',Bultos:n,Peso:co(d.kg),Volumen:co(d.vol||0),CodServicio:s[0],CodHorario:s[1],FEDEXTipoMoneda:'EUR',FEDEXTipoContenido:'NON_DOCUMENTS',FEDEXSeguroVoluntario:false,FEDEXEdt:false,PersonaContacto:'',CodPlazaOrg:909,CodPlazaDst:plz,DNINomb:0,AlbaranCliente:false,NoDevolucion:true,Retorno:0,
 Origen:A({Nombre:d.rnom,Calle:"AV VALLS D'ANDORRA 18",Localidad:"LA SEU D'URGELL",CodigoPostal:'25700',Telefono:d.rtel||'973354499'}),
@@ -389,9 +390,9 @@ let g;try{g=await post('/Grabacion/Grabar',P.m);}catch(e){await api({a:'glsd',id
 if(g&&+g.codexp>0&&!(g.errores>0))await api({a:'glsd',id:r.id,estat:'gravat',exp:String(g.codexp),nota:P.avis});
 else if(g&&g.errores>0)await api({a:'glsd',id:r.id,estat:'error',nota:llista(g)||'Atlas ha donat error'});
 else await api({a:'glsd',id:r.id,estat:'gravant',nota:'Resposta d\'Atlas sense número: '+JSON.stringify(g||'').slice(0,200)});}
-let ocupat=false;
-async function volta(){if(ocupat)return;const h=new Date(),n=h.getHours();if(h.getDay()===0||n<8||n>=20)return;ocupat=true;try{const r=await api({a:'glsn'});S.ult=Date.now();if(r&&r.ok&&r.env)await grava(r.env);else if(r&&r.ok&&r.etq)await post('/Grabacion/Imprimir',{__RequestVerificationToken:await token(),codexp:r.etq,codcola:COLA});}catch(e){S.err=String(e.message||e);}ocupat=false;}
-const S=window.GRAVAGLS={v:'1.0',prepara,volta,ult:0,err:''};
+let ocupat=false,ses=0;
+async function volta(){if(ocupat)return;const h=new Date(),n=h.getHours();if(h.getDay()===0||n<8||n>=20)return;ocupat=true;try{if(Date.now()-ses>24e4){await token();ses=Date.now();S.err='';}const r=await api({a:'glsn'});S.ult=Date.now();if(r&&r.ok&&r.env)await grava(r.env);else if(r&&r.ok&&r.etq)await post('/Grabacion/Imprimir',{__RequestVerificationToken:await token(),codexp:r.etq,codcola:COLA});}catch(e){S.err=String(e.message||e);if(/sessi/.test(S.err))ses=0;}ocupat=false;}
+const S=window.GRAVAGLS={v:'1.1',prepara,volta,ult:0,err:''};
 navigator.locks.request('gravagls909',()=>new Promise(()=>{S.actiu=true;let w=null;try{w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(1),6000)'])));w.onmessage=volta;}catch(e){setInterval(volta,6000);}volta();}));
 };
 GRAVAGLS909();
