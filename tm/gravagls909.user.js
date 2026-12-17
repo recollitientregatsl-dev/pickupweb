@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gravador GLS 909
 // @namespace    recollit-entregat-909
-// @version      1.4
+// @version      1.5
 // @description  PC del Pickup: grava a Atlas els enviaments GLS fets a la pestanya Enviar GLS de la web i n'imprimeix l'etiqueta. Cal tenir una pestanya d'Atlas oberta i amb la sessio iniciada
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
@@ -47,7 +47,37 @@ async function clients(){const M={},AB='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';co
 await f('');const l=Object.entries(M).filter(x=>x[1]);if(l.length<50)throw new Error('Llista de clients massa curta');const r=await api({a:'glsc',l});if(!r||!r.ok)throw new Error((r&&r.error)||'clients');return l.length;}
 let ocupat=false,ses=0;
 async function volta(){if(ocupat)return;const h=new Date(),n=h.getHours();if(h.getDay()===0||n<8||n>=20)return;ocupat=true;try{if(Date.now()-ses>24e4){await token();ses=Date.now();S.err='';}const r=await api({a:'glsn',v:14});S.ult=Date.now();if(r&&r.ok&&r.env)await grava(r.env);else if(r&&r.ok&&r.etq)await etiqueta(r.etq);else if(r&&r.ok&&r.cli)await clients();}catch(e){S.err=String(e.message||e);if(/sessi/.test(S.err))ses=0;}ocupat=false;}
-const S=window.GRAVAGLS={v:'1.4',prepara,clients,volta,ult:0,err:''};
+const S=window.GRAVAGLS={v:'1.5',prepara,clients,volta,ult:0,err:''};
 navigator.locks.request('gravagls909',()=>new Promise(()=>{S.actiu=true;let w=null;try{w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(1),6000)'])));w.onmessage=volta;}catch(e){setInterval(volta,6000);}volta();}));
 };
 GRAVAGLS909();
+
+// ===== SYNC PARCELSHOP 909 (17/12/2026) =====
+// Cada 30 min (dl-ds, 8-20 h) envia a la web del Pickup els enviaments GLS derivats al PS Recollit i Entregat, per a l'inventari i la cerca per nom.
+// Nomes llegeix Atlas. Nomes funciona al PC que te la clau desada (PS909_CLAU). Abans era al complement Tancament, cada 2 h.
+const SYNCPS909=function(){
+if(window.SYNCPS)return;
+const K='PS909_CLAU',U='PS909_ULTIM',CADA=30*6e4,URL_PS='https://script.google.com/macros/s/AKfycbyiKaK7NFLJ6LZmVSshBMeM9Y__67SjRbcl8aQxAHS8HnDxYyfFpSH1r2Tm6YI-NYs/exec';
+const get=k=>{try{return localStorage.getItem(k)||'';}catch(e){return '';}},set=(k,v)=>{try{localStorage.setItem(k,v);}catch(e){}};
+const z=n=>String(n).padStart(2,'0'),dd=n=>{const d=new Date();d.setDate(d.getDate()-n);return z(d.getDate())+'/'+z(d.getMonth()+1)+'/'+d.getFullYear();};
+const EST={'-10':'gravat, encara no ha sortit',0:'manifestat, no ha arribat',2:'en trànsit',3:'a la nau',6:'en repartiment',7:'lliurat',9:'emmagatzemat a la nau',10:'devolta',12:'devolta al client',15:'en devolució',22:'pendent',25:'pendent',90:'tancat'};
+const net=s=>String(s==null?'':s).replace(/\s+/g,' ').replace(/^[=+]/,' ').trim();
+async function cerca(tok,de,a){
+const C={fltCode:'',fltDateFrom:de,fltDateTo:a,fltOrigin:'',fltPosting:'909',fltHighlighted:'false',fltRed:'-1',fltTsp:'-1',fltLastStatus:'true',fltLastIncidence:'true',fltTypeCode:'0',fltTypeAduanaFile:'-1',page:'1',rows:'4000'},p=new URLSearchParams();
+for(const k in C)p.append('searchCriteria['+k+']',C[k]);
+[['OrderBy',''],['Order',''],['draw','0'],['start','0'],['length','0']].forEach(x=>p.append(x[0],x[1]));p.append('__RequestVerificationToken',tok);
+const r=await fetch('/ShippingFinder/GetShippings',{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:p.toString()});
+const j=await r.json();if(!j||!j.data||!Array.isArray(j.data.shippingInfoList))throw new Error('Atlas no respon');return j.data.shippingInfoList;}
+async function run(){
+const t=await (await fetch('/shippingfinder/index',{credentials:'include'})).text(),m=t.match(/name="__RequestVerificationToken"[^>]*value="([^"]+)"/);if(!m)throw new Error('sense sessio Atlas');
+const G=new Map();for(let n=0;n<42;n+=3)(await cerca(m[1],dd(n+2),dd(n))).forEach(x=>{if(/RECOLLIT I ENTREGAT/i.test(x.nombrePSDestino||''))G.set(x.ShippingId,x);});
+if(!G.size)throw new Error('cap enviament');
+const rows=[...G.values()].map(x=>{const d=new Date(+String(x.Date).match(/\d+/)[0]);return [x.ShippingId,net(x.PostingName),net(x.Barcode),x.Packages||1,(net(x.SourceName)+(x.Reference?' · '+net(x.Reference):'')).slice(0,120),d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate()),EST[x.StatusId]||'estat '+x.StatusId];}).sort((a,b)=>a[5]<b[5]?-1:1);
+const j=await (await fetch(URL_PS,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({k:get(K),a:'ps',rows})})).json();if(!j.ok)throw new Error(j.error||'error');return j;}
+async function mira(){
+if(!get(K))return;const d=new Date(),h=d.getHours();if(d.getDay()===0||h<8||h>=20||Date.now()-(+get(U)||0)<CADA)return;
+const fes=async()=>{if(Date.now()-(+get(U)||0)<CADA)return;set(U,Date.now());try{const j=await run();set('PS909_RES',JSON.stringify(j));}catch(e){set('PS909_RES','ERROR '+new Date().toLocaleString('sv')+' '+(e.message||e));set(U,Date.now()-CADA+10*6e4);}};
+if(navigator.locks)await navigator.locks.request('ps909',{ifAvailable:true},l=>l?fes():null);else await fes();}
+window.SYNCPS={v:'1.1',run,mira};setTimeout(mira,20000);setInterval(mira,3e5);
+};
+SYNCPS909();
