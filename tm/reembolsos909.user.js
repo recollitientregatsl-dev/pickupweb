@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reembolsos 909
 // @namespace    recollit-entregat-909
-// @version      1.0.10
+// @version      1.0.11
 // @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos i ports deguts dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
 // @match        https://atlas.gls-spain.es/delivery/*
 // @match        https://atlas.gls-spain.es/Delivery/*
@@ -48,7 +48,7 @@
     if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');
     const n = parseFloat(t); return isNaN(n) ? 0 : n;
   };
-  const desDe = () => GM_getValue('desDe', DES_DE_DEFECTE);
+  const desDe = () => { const avui = new Date(); return GM_getValue('desDeDia', '') === keyD(avui) ? GM_getValue('desDe', fmtD(avui)) : fmtD(avui); };   // per defecte, el dia d'avui; si es canvia a mà, només val per a aquell dia
 
   function csv(text) {
     text = String(text || '');
@@ -193,6 +193,7 @@
     });
     const res = { quan: Date.now(), desDe: desDe(), caixaErr, reps: Object.values(reps).sort((a, b) => a.r - b.r) };
     GM_setValue('resultat', JSON.stringify(res));
+    { const inpD = document.querySelector('#r9desde'); if (inpD && document.activeElement !== inpD) inpD.value = res.desDe; }
     pinta(res);
     return res;
   }
@@ -216,7 +217,7 @@
     document.body.appendChild(panell);
     cos = panell.querySelector('#r9cos'); peu = panell.querySelector('#r9peu');
     const inp = panell.querySelector('#r9desde'); inp.value = desDe();
-    inp.addEventListener('change', () => { if (parseD(inp.value)) { GM_setValue('desDe', fmtD(parseD(inp.value))); executa(true); } else inp.value = desDe(); });
+    inp.addEventListener('change', () => { if (parseD(inp.value)) { GM_setValue('desDe', fmtD(parseD(inp.value))); GM_setValue('desDeDia', keyD(new Date())); executa(true); } else inp.value = desDe(); });
     panell.querySelector('#r9act').onclick = () => {
       cos.style.display = peu.style.display = ''; GM_setValue('minimitzat', false);
       if (cos) cos.innerHTML = '<i>Revisant…</i>';
@@ -299,8 +300,9 @@
   function inicia() {
     if (!document.querySelector('input[name=__RequestVerificationToken]')) return;
     crea();
-    try { pinta(JSON.parse(GM_getValue('resultat', 'null'))); } catch (e) { pinta(null); }
-    executa(false);
+    let previ = null; try { previ = JSON.parse(GM_getValue('resultat', 'null')); } catch (e) { }
+    if (previ && previ.desDe !== desDe()) { pinta(null); executa(true); }   // dia nou: no pintar dades d'ahir
+    else { pinta(previ); executa(false); }
     setInterval(() => {
       try { const r = JSON.parse(GM_getValue('resultat', 'null')); if (r && !enMarxa) pinta(r); } catch (e) {}
       executa(false);
