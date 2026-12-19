@@ -1,7 +1,7 @@
-/* Consentiment de cookies + Google Analytics 4 i Google Ads (Consent Mode v2).
+/* Consentiment de cookies + Google Analytics 4 (Consent Mode v2).
    Res de mesura s'activa fins que el visitant accepta. Elecció desada al navegador (localStorage). */
 (function () {
-  var GA = 'G-H5H6QCXRWJ', ADS = 'AW-799964248', KEY = 'ppa_cookies', DIES = 180;
+  var GA = 'G-H5H6QCXRWJ', KEY = 'ppa_cookies', DIES = 180;
 
   window.dataLayer = window.dataLayer || [];
   window.gtag = window.gtag || function () { dataLayer.push(arguments); };
@@ -21,7 +21,7 @@
   function desa(ok) { try { localStorage.setItem(KEY, JSON.stringify({ ok: ok, t: Date.now() })); } catch (e) {} }
   function aplica(ok) {
     var g = ok ? 'granted' : 'denied';
-    gtag('consent', 'update', { analytics_storage: g, ad_storage: g, ad_user_data: g, ad_personalization: 'denied' });
+    gtag('consent', 'update', { analytics_storage: g });
   }
 
   var estat = llegeix();
@@ -32,7 +32,6 @@
   document.head.appendChild(s);
   gtag('js', new Date());
   gtag('config', GA);
-  gtag('config', ADS);
 
   var TXT = {
     ca: ['Fem servir cookies pròpies i de Google per saber com s\'utilitza el web i millorar-lo. Pots acceptar-les o rebutjar-les.', 'Accepto', 'Rebutjo', 'Més informació'],
