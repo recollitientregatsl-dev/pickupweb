@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reembolsos 909
 // @namespace    recollit-entregat-909
-// @version      1.0.11
+// @version      1.0.12
 // @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos i ports deguts dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
 // @match        https://atlas.gls-spain.es/delivery/*
 // @match        https://atlas.gls-spain.es/Delivery/*
@@ -30,7 +30,8 @@
   const GID_REGISTRE = '1559955212';
   const HORA_INI = 9, HORA_FI = 20;          // revisió automàtica entre aquestes hores
   const CADA_MS = 60 * 60 * 1000;            // cada hora
-  const DES_DE_DEFECTE = '04/12/2026';
+  const DES_DE_DEFECTE = '04/12/2026';        // inici del control: mai es mira res d'abans
+  const DIES_ENRERE = 7;                      // dies anteriors que es revisen per trobar reembolsos sense liquidar
   // Pont de lectura de la Caixa (Apps Script del full, s'executa com el propietari): funciona des de qualsevol PC
   // sense dependre del compte de Google obert a Chrome. Si està buit, es fa servir l'exportació CSV d'abans.
   const CAIXA_WEBAPP = 'https://script.google.com/macros/s/AKfycbwSJSPDGINwTPyBofMvpmPMBOkZSQnVmxMO3CUT65tTQ-d7rNYpcHtx7Q5-m-GyMlc/exec';   // URL /exec del desplegament "Aplicació web"
@@ -121,6 +122,18 @@
     return j.data || [];
   }
 
+  // Fulles de dies passats: es llegeixen un cop al dia i es guarden (no cal tornar-les a demanar cada hora)
+  async function detallCache(sheet, passat) {
+    if (!passat) return detall(sheet);
+    const dia = keyD(new Date());
+    let c = null; try { c = JSON.parse(GM_getValue('cacheFulles', 'null')); } catch (e) { }
+    if (!c || c.dia !== dia) c = { dia, f: {} };
+    if (c.f[sheet]) return c.f[sheet];
+    const rows = (await detall(sheet)).map(x => ({ Refund: x.Refund, Due: x.Due, CodEstado: x.CodEstado, CodExp: x.CodExp }));
+    c.f[sheet] = rows; GM_setValue('cacheFulles', JSON.stringify(c));
+    return rows;
+  }
+
   /* ---------- Caixa (només lectura) ---------- */
   const reRep = s => {
     const t = String(s || '').toUpperCase();
@@ -162,17 +175,29 @@
   async function revisar() {
     estat('Revisant…');
     const ini = parseD(desDe()); const avui = new Date();
-    const llista = await fulles(fmtD(ini), fmtD(avui));
-    const reps = {};
+    let iniAnt = new Date(ini); iniAnt.setDate(iniAnt.getDate() - DIES_ENRERE);
+    const terra = parseD(DES_DE_DEFECTE); if (iniAnt < terra) iniAnt = terra;
+    const ambAnt = keyD(iniAnt) < keyD(ini);
+    const llista = await fulles(fmtD(ambAnt ? iniAnt : ini), fmtD(avui));
+    const reps = {}, ant = {};
     const R = n => (reps[n] = reps[n] || { r: n, cobrat: 0, pendent: 0, pagat: 0, dies: {}, exps: [], pags: [] });
+    const A = n => (ant[n] = ant[n] || { cobrat: 0, pagat: 0, dies: {}, exps: [] });
     for (const s of llista) {
       if (!(s.Refund > 0 || s.Due > 0)) continue;
       const dl = new Date(+String(s.DateList).match(/\d+/)[0]);
       const dia = fmtD(dl);
-      const rows = await detall(s.SheetCode);
+      const previ = keyD(dl) < keyD(ini);
+      const rows = await detallCache(s.SheetCode, keyD(dl) < keyD(avui));
       rows.forEach(x => {
         const reemb = +x.Refund || 0, deg = +x.Due || 0, imp = reemb + deg;   // ports deguts = com un reembors
         if (!(imp > 0)) return;
+        if (previ) {   // dies anteriors: només per saber si queda res sense liquidar
+          if (+x.CodEstado !== 7) return;
+          const a = A(+s.DealerCode);
+          a.cobrat += imp; a.dies[dia] = a.dies[dia] || { cobrat: 0, pagat: 0 }; a.dies[dia].cobrat += imp;
+          a.exps.push({ exp: String(x.CodExp), imp, deg, dia });
+          return;
+        }
         const o = R(+s.DealerCode);
         if (+x.CodEstado === 7) {
           o.cobrat += imp;
@@ -184,14 +209,37 @@
       });
     }
     let pags = [], caixaErr = '';
-    try { pags = await pagamentsCaixa(ini); }
+    try { pags = await pagamentsCaixa(ambAnt ? iniAnt : ini); }
     catch (e) { caixaErr = e.message; }   // sense Caixa: es mostra igualment el cobrat d'Atlas
     pags.forEach(p => {
-      const o = R(p.r), dia = fmtD(p.d);
+      const dia = fmtD(p.d);
+      if (keyD(p.d) < keyD(ini)) { const a = A(p.r); a.pagat += p.imp; a.dies[dia] = a.dies[dia] || { cobrat: 0, pagat: 0 }; a.dies[dia].pagat += p.imp; return; }
+      const o = R(p.r);
       o.pagat += p.imp; o.pags.push(p);
       o.dies[dia] = o.dies[dia] || { cobrat: 0, pagat: 0 }; o.dies[dia].pagat += p.imp;
     });
-    const res = { quan: Date.now(), desDe: desDe(), caixaErr, reps: Object.values(reps).sort((a, b) => a.r - b.r) };
+    // Pendents de dies anteriors. El que s'ha pagat de més dins el període (p. ex. el dilluns, el reembors del dissabte)
+    // es descompta primer d'aquests pendents, perquè no surti com a "anotat de més".
+    let totalAnt = 0;
+    if (!caixaErr) Object.keys(ant).forEach(k => {
+      const a = ant[k], saldo = Math.round((a.cobrat - a.pagat) * 100) / 100;
+      if (saldo < 0.01) return;
+      const o = R(+k);
+      let apl = Math.min(Math.max(0, o.pagat - o.cobrat), saldo);
+      apl = Math.round(apl * 100) / 100;
+      if (apl > 0) {
+        o.pagat -= apl; o.aplicatAnt = apl;
+        let resta = apl;
+        Object.keys(o.dies).sort((x, y) => keyD(parseD(y)) - keyD(parseD(x))).forEach(d => {
+          const x = o.dies[d], e = Math.min(Math.max(0, x.pagat - x.cobrat), resta);
+          x.pagat -= e; resta -= e;
+        });
+      }
+      o.pendentAnt = Math.round((saldo - apl) * 100) / 100;
+      if (o.pendentAnt >= 0.01) { o.diesAnt = a.dies; o.expsAnt = a.exps; totalAnt += o.pendentAnt; }
+      else delete o.pendentAnt;
+    });
+    const res = { quan: Date.now(), desDe: desDe(), desDeAnt: ambAnt ? fmtD(iniAnt) : '', totalAnt, caixaErr, reps: Object.values(reps).sort((a, b) => a.r - b.r) };
     GM_setValue('resultat', JSON.stringify(res));
     { const inpD = document.querySelector('#r9desde'); if (inpD && document.activeElement !== inpD) inpD.value = res.desDe; }
     pinta(res);
@@ -244,6 +292,10 @@
     else {
       let h = '<table style="width:100%;border-collapse:collapse"><tr style="text-align:right;color:#555">' +
         '<th style="text-align:left">Rep.</th><th>Cobrat Atlas</th><th>Caixa</th><th>Diferència</th></tr>';
+      const ambPend = res.reps.filter(o => o.pendentAnt > 0);
+      if (ambPend.length) h = '<div style="margin-bottom:6px;padding:5px 6px;background:#ffebee;border:1px solid #c62828;border-radius:4px;color:#c62828;font-size:11px">' +
+        '<b>⚠ Reembolsos de dies anteriors sense liquidar</b> (des del ' + res.desDeAnt + '): ' +
+        ambPend.map(o => '<b>R' + o.r + '</b> −' + eur(o.pendentAnt)).join(' · ') + '. Clica el repartidor per veure el detall.</div>' + h;
       res.reps.forEach(o => {
         o.senseCaixa = !!res.caixaErr;
         const falta = res.caixaErr ? 0 : Math.round((o.cobrat - o.pagat) * 100) / 100;
@@ -275,6 +327,14 @@
     }).join('');
     if (o.exps.length) h += '<div style="margin-top:4px">Entregats amb reembors / ports deguts:<br>' + o.exps.map(e => e.exp + ' · ' + eur(e.imp) + (e.deg > 0 ? ' (ports deguts ' + eur(e.deg) + ')' : '') + ' · ' + e.dia).join('<br>') + '</div>';
     if (o.pags.length) h += '<div style="margin-top:4px">Anotat a caixa:<br>' + o.pags.map(p => (p.numMov || '') + ' · ' + p.fecha + ' · ' + eur(p.imp)).join('<br>') + '</div>';
+    if (o.aplicatAnt > 0) h += '<div style="margin-top:4px;color:#555">' + eur(o.aplicatAnt) + ' del que s\'ha anotat a caixa s\'han aplicat a reembolsos de dies anteriors.</div>';
+    if (o.pendentAnt > 0) {
+      h += '<div style="margin-top:6px;padding-top:4px;border-top:1px dashed #c62828;color:#c62828"><b>Dies anteriors sense liquidar: −' + eur(o.pendentAnt) + '</b><br>' +
+        Object.keys(o.diesAnt).sort((a, b) => keyD(parseD(a)) - keyD(parseD(b))).map(d => {
+          const x = o.diesAnt[d]; return d + ': cobrat ' + eur(x.cobrat) + ' · caixa ' + eur(x.pagat);
+        }).join('<br>') + '</div>';
+      if (o.expsAnt && o.expsAnt.length) h += '<div style="margin-top:4px;color:#444">Expedicions dels dies anteriors:<br>' + o.expsAnt.map(e => e.exp + ' · ' + eur(e.imp) + (e.deg > 0 ? ' (ports deguts ' + eur(e.deg) + ')' : '') + ' · ' + e.dia).join('<br>') + '</div>';
+    }
     return h;
   }
 
