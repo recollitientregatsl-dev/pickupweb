@@ -1,10 +1,12 @@
 // ==UserScript==
 // @name         Quiosc Recepció 909
 // @namespace    recollit-entregat-909
-// @version      1.3
+// @version      1.4
 // @description  Pantalla tàctil de l'entrada de la nau GLS 909. El client escriu (o escaneja) el número d'enviament o el seu telèfon; la pantalla li diu si el paquet és a la nau, li dona un torn i avisa la pantalla de recepció de quin paquet ve a buscar. Consulta Atlas en directe. S'activa obrint https://atlas.gls-spain.es/shippingfinder/index?quiosc909 i es desactiva amb el codi de sortida.
 // @match        https://atlas.gls-spain.es/*
 // @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
 // @grant        unsafeWindow
 // @connect      script.google.com
 // @connect      script.googleusercontent.com
@@ -18,8 +20,9 @@
 
   // ================= CONFIGURACIÓ =================
   const CUA_URL = 'https://script.google.com/macros/s/AKfycbxl2jUbf_hVLsD31bl8Hl9dyUiYoeW4hhEtxgHY-HamuxAre9tx3SZVMYaBi7wkI0fU/exec';                     // URL de l'aplicació web "Recepció 909" (Apps Script) — s'omple en publicar-la
-  const CLAU = 'q909-7f3a91c2e4';           // la mateixa clau que a l'Apps Script
-  const CODI_SORTIDA = '90909090';          // escrit al teclat + OK: surt del mode quiosc
+  // La clau i el codi de sortida NO van al codi (és públic): es demanen la primera vegada i es desen en aquest PC
+  let CLAU = GM_getValue('clau909', '');
+  let CODI_SORTIDA = GM_getValue('sortida909', '');
   const DIES_LLISTAT = 15;                  // dies d'enviaments que es carreguen per buscar pel telèfon
   const REFRESC_LLISTAT_MIN = 15;
   const INACTIVITAT_S = 40;                 // torna a l'inici si ningú toca la pantalla
@@ -38,6 +41,8 @@
   } catch (e) { }
   let actiu = false; try { actiu = localStorage.getItem(ON) === '1'; } catch (e) { }
   if (!actiu) return;
+  if (!CLAU) { CLAU = (prompt('Quiosc 909 - clau de configuracio (nomes la primera vegada):') || '').trim(); if (CLAU) GM_setValue('clau909', CLAU); }
+  if (!CODI_SORTIDA) { CODI_SORTIDA = (prompt('Quiosc 909 - codi de sortida:') || '').trim(); if (CODI_SORTIDA) GM_setValue('sortida909', CODI_SORTIDA); }
   if (/\/account\//i.test(location.pathname)) return;             // pàgina d'entrada d'Atlas: que el personal hi entri
   if (!/^\/shippingfinder\/index/i.test(location.pathname)) { location.replace('/shippingfinder/index?quiosc909'); return; }
 
