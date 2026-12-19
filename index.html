@@ -1219,6 +1219,7 @@ footer a:hover { opacity: 1; }
 
       <!-- STEP 1: Email -->
       <div class="form-step active" id="step1">
+        <input type="text" id="web_hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
         <h3 id="st1h">Comencem!</h3>
         <p class="step-desc" id="st1d">Podràs concentrar tots els teus enviaments en un sol punt i recollir-los quan et vagi bé.</p>
         <div class="field" id="emailField">
@@ -1437,6 +1438,7 @@ const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzVAecW5h4Rw435qDBGQ
 
 /* ─── Anys footer ─── */
 document.getElementById('yr').textContent = new Date().getFullYear();
+window.__t0 = Date.now();
 
 /* ─── FAQ accordion ─── */
 document.querySelectorAll('.faq-q').forEach(btn => {
@@ -1586,6 +1588,10 @@ async function submitForm() {
   btn.disabled = true;
   btn.textContent = 'Enviant...';
   document.getElementById('formErrorMsg').style.display = 'none';
+
+  // Antibots: camp trampa invisible i temps mínim d'emplenat
+  const hpEl = document.getElementById('web_hp');
+  if ((hpEl && hpEl.value) || (Date.now() - (window.__t0 || 0)) < 5000) { showSuccess(); return; }
 
   const data = {
     timestamp: new Date().toLocaleString('ca-ES'),
