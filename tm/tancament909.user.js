@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Tancament 909 (boto Atlas)
 // @namespace    recollit-entregat-909
-// @version      1.46
-// @description  Tancament diari Atlas agencia 909: boto Executar/Simular. Tambe envia cada 2 h els GLS del ParcelShop a la web del Pickup i grava els enviaments GLS fets al taulell del Pickup
+// @version      1.47
+// @description  Tancament diari Atlas agencia 909: boto Executar/Simular. En acabar envia els dubtosos a l'inventari de la web de la nau
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
 // @run-at       document-idle
@@ -11,7 +11,7 @@
 // ==/UserScript==
 
 const TANC909=function(){
-const S=window.TANC={v:'1.46',res:null,step:'',running:false,done:new Set()};
+const S=window.TANC={v:'1.47',res:null,step:'',running:false,done:new Set()};
 const sl=ms=>new Promise(r=>setTimeout(r,ms));
 const z=n=>String(n).padStart(2,'0');
 const avui=()=>{const d=new Date();return z(d.getDate())+'/'+z(d.getMonth()+1)+'/'+d.getFullYear();};
@@ -212,7 +212,7 @@ if(o.liq!==false){try{await liqR();}catch(err){add('err','Liquidacio fulles R: '
 }catch(err){add('err','FATAL '+err.message);}
 R.t1=new Date().toLocaleTimeString();clearInterval(S.vw);document.title='TANC FET';
 S.running=false;
-S.step='FET';try{localStorage.setItem('CL_TANC_RES',JSON.stringify({data:T,dry:S.dry,res:R}));if(!S.dry){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({data:T,res:R},null,1)],{type:'application/json'}));a.download='TANCAMENT_'+TT.slice(6)+TT.slice(4,6)+TT.slice(2,4)+'.json';document.body.appendChild(a);a.click();a.remove();}}catch(e){}if(!S.dry&&o.q!==false){S.step='descarrega Q';document.title='TANC descarrega Q';try{window.__QDATA=T;R.q=await S.q();}catch(e){R.q='ERR '+e.message;}S.step='FET';document.title='TANC FET';}return S.n();};
+S.step='FET';try{localStorage.setItem('CL_TANC_RES',JSON.stringify({data:T,dry:S.dry,res:R}));if(!S.dry){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({data:T,res:R},null,1)],{type:'application/json'}));a.download='TANCAMENT_'+TT.slice(6)+TT.slice(4,6)+TT.slice(2,4)+'.json';document.body.appendChild(a);a.click();a.remove();}}catch(e){}if(!S.dry)try{R.web=await S.infWeb(R);}catch(e){R.web='ERR '+(e.message||e);}if(!S.dry&&o.q!==false){S.step='descarrega Q';document.title='TANC descarrega Q';try{window.__QDATA=T;R.q=await S.q();}catch(e){R.q='ERR '+e.message;}S.step='FET';document.title='TANC FET';}return S.n();};
 S.q=async () => {
   const pad = n => String(n).padStart(2, '0');
   const avui = new Date();
@@ -337,75 +337,17 @@ const go=d=>{if(S.running)return;
 const m=prompt((d?'SIMULAR':'EXECUTAR')+' el tancament de '+avui()+'.\nObservacio per a les I-93 (pots canviar-la):','EXCESO DE MERCANCIA');if(m===null)return;
 const t=(m||'EXCESO DE MERCANCIA').trim().toUpperCase();S.run({dry:d,motiuR:t,motiuZ:t});};document.getElementById('tancMin').onclick=()=>{const b=document.getElementById('tancBody'),h=b.style.display!=='none';b.style.display=h?'none':'';p.style.width=h?'auto':'270px';try{localStorage.setItem('TANC_MIN',h?'1':'');}catch(e){}};try{if(localStorage.getItem('TANC_MIN')){document.getElementById('tancBody').style.display='none';p.style.width='auto';}}catch(e){}document.getElementById('tancGo').onclick=()=>go(false);document.getElementById('tancSim').onclick=()=>go(true);document.getElementById('tancLl').onclick=()=>S.llista();};S.panel();
 
+// 1.47 (24/12/2026): en acabar, envia a la web els enviaments que cal revisar (falten bultos i dubtosos) perque surtin a l'inventari de la nau. Nomes als PC amb la clau desada; si falla, el tancament no se n'assabenta.
+S.infFiles=R=>{const M=new Map(),p=(x,k,t)=>{const m=/\b(\d{9,11})\b/.exec(String(x));if(m&&!M.has(m[1]))M.set(m[1],[m[1],k,t]);},hui=avui();
+(R.exc||[]).forEach(x=>{if(/FALTEN BULTOS/.test(x)){const b=(/\[([\d,]+)\]/.exec(x)||[])[1];p(x,'B',(b?'falten els bultos '+b:'falten bultos')+': reclamar a origen');}else if(/^\d{9}/.test(x))p(x,'D',x.replace(/^\d+\s*/,'').replace(/\s*:?\s*no tocat.*$/,'').replace(/^a (R\d+) f\.\d+ (\d\d\/\d\d)\/\d+ pero ara es a Z?/,'era a la fulla $1 del $2 i ara és a la ').slice(0,90));});
+(R.noLiq||[]).filter(x=>/sense entregar ni incidencia/.test(x)).forEach(x=>(x.split('): ')[1]||'').split(', ').forEach(e=>p(e,'D','tornat sense entregar ni incidència')));
+(R.reaP||[]).filter(x=>/ R\d+ /.test(x)&&x.includes(hui)).forEach(x=>p(x,'D','REA que era a la fulla del repartidor: comprovar que ha tornat'));
+(R.sinf||[]).concat(R.sinfOk||[]).forEach(x=>p(x,'D','FPE d\'avui sense info del repartidor'));
+(R.sos||[]).forEach(x=>p(x,'D','incidentat molts dies sense sortir: mirar si està entregat'));
+(R.pas||[]).forEach(x=>p(x,'D','FPE vençuda sense dades noves'));
+(R.pick||[]).forEach(x=>p(x,'D','pickup sense incidència'));return [...M.values()];};
+S.infWeb=async R=>{let k='';try{k=localStorage.getItem('PS909_CLAU')||'';}catch(e){}if(!k)return 'sense clau';
+const c=new AbortController(),tm=setTimeout(()=>c.abort(),30000);try{const j=await (await fetch('https://script.google.com/macros/s/AKfycbyiKaK7NFLJ6LZmVSshBMeM9Y__67SjRbcl8aQxAHS8HnDxYyfFpSH1r2Tm6YI-NYs/exec',{method:'POST',signal:c.signal,headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({k,a:'inf',rows:S.infFiles(R)})})).json();return j.ok?'ok '+j.n:'ERR '+j.error;}finally{clearTimeout(tm);}};
 };
 try{localStorage.setItem('TANC909','('+TANC909.toString()+')()');}catch(e){}
 TANC909();
-
-// ===== SYNC PARCELSHOP 909 (17/12/2026) =====
-// Cada 2 h (dl-ds, 8-20 h) envia a la web del Pickup els enviaments GLS derivats al PS Recollit i Entregat, per a l'inventari i la cerca per nom.
-// Només llegeix Atlas. Només funciona al PC que té la clau desada (localStorage PS909_CLAU): als altres no fa res.
-const SYNCPS909=function(){
-if(window.SYNCPS)return;
-const K='PS909_CLAU',U='PS909_ULTIM',CADA=2*36e5,URL_PS='https://script.google.com/macros/s/AKfycbyiKaK7NFLJ6LZmVSshBMeM9Y__67SjRbcl8aQxAHS8HnDxYyfFpSH1r2Tm6YI-NYs/exec';
-const get=k=>{try{return localStorage.getItem(k)||'';}catch(e){return '';}},set=(k,v)=>{try{localStorage.setItem(k,v);}catch(e){}};
-const z=n=>String(n).padStart(2,'0'),dd=n=>{const d=new Date();d.setDate(d.getDate()-n);return z(d.getDate())+'/'+z(d.getMonth()+1)+'/'+d.getFullYear();};
-const EST={'-10':'gravat, encara no ha sortit',0:'manifestat, no ha arribat',2:'en trànsit',3:'a la nau',6:'en repartiment',7:'lliurat',9:'emmagatzemat a la nau',10:'devolta',12:'devolta al client',15:'en devolució',22:'pendent',25:'pendent',90:'tancat'};
-const net=s=>String(s==null?'':s).replace(/\s+/g,' ').replace(/^[=+]/,' ').trim();
-async function cerca(tok,de,a){
-const C={fltCode:'',fltDateFrom:de,fltDateTo:a,fltOrigin:'',fltPosting:'909',fltHighlighted:'false',fltRed:'-1',fltTsp:'-1',fltLastStatus:'true',fltLastIncidence:'true',fltTypeCode:'0',fltTypeAduanaFile:'-1',page:'1',rows:'4000'},p=new URLSearchParams();
-for(const k in C)p.append('searchCriteria['+k+']',C[k]);
-[['OrderBy',''],['Order',''],['draw','0'],['start','0'],['length','0']].forEach(x=>p.append(x[0],x[1]));p.append('__RequestVerificationToken',tok);
-const r=await fetch('/ShippingFinder/GetShippings',{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:p.toString()});
-const j=await r.json();if(!j||!j.data||!Array.isArray(j.data.shippingInfoList))throw new Error('Atlas no respon');return j.data.shippingInfoList;}
-async function run(){
-const t=await (await fetch('/shippingfinder/index',{credentials:'include'})).text(),m=t.match(/name="__RequestVerificationToken"[^>]*value="([^"]+)"/);if(!m)throw new Error('sense sessio Atlas');
-const G=new Map();for(let n=0;n<42;n+=3)(await cerca(m[1],dd(n+2),dd(n))).forEach(x=>{if(/RECOLLIT I ENTREGAT/i.test(x.nombrePSDestino||''))G.set(x.ShippingId,x);});
-if(!G.size)throw new Error('cap enviament');
-const rows=[...G.values()].map(x=>{const d=new Date(+String(x.Date).match(/\d+/)[0]);return [x.ShippingId,net(x.PostingName),net(x.Barcode),x.Packages||1,(net(x.SourceName)+(x.Reference?' · '+net(x.Reference):'')).slice(0,120),d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate()),EST[x.StatusId]||'estat '+x.StatusId];}).sort((a,b)=>a[5]<b[5]?-1:1);
-const j=await (await fetch(URL_PS,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({k:get(K),a:'ps',rows})})).json();if(!j.ok)throw new Error(j.error||'error');return j;}
-async function mira(){
-if(!get(K))return;const d=new Date(),h=d.getHours();if(d.getDay()===0||h<8||h>=20||Date.now()-(+get(U)||0)<CADA)return;
-const fes=async()=>{if(Date.now()-(+get(U)||0)<CADA)return;set(U,Date.now());try{const j=await run();set('PS909_RES',JSON.stringify(j));}catch(e){set('PS909_RES','ERROR '+new Date().toLocaleString('sv')+' '+(e.message||e));set(U,Date.now()-CADA+15*6e4);}};
-if(navigator.locks)await navigator.locks.request('ps909',{ifAvailable:true},l=>l?fes():null);else await fes();}
-window.SYNCPS={v:'1.0',run,mira};setTimeout(mira,20000);setInterval(mira,3e5);
-};
-SYNCPS909();
-
-// ===== GRAVADOR GLS 909 (17/12/2026) =====
-// Agafa de la cua de la web del Pickup els enviaments GLS, els grava a Atlas (client 909/3 OPEN SEU) i n'envia l'etiqueta en PDF a la web, que la imprimeix al PC del Pickup.
-// Cada 4 minuts comprova (i manté viva) la sessió d'Atlas: si ha caducat, no agafa cap enviament.
-// Només funciona al PC que té la clau desada (localStorage PS909_CLAU) i en una sola pestanya alhora. Un enviament agafat no es repeteix mai sol.
-const GRAVAGLS909=function(){
-if(window.GRAVAGLS)return;const $=window.jQuery,K='PS909_CLAU',URL_PS='https://script.google.com/macros/s/AKfycbyiKaK7NFLJ6LZmVSshBMeM9Y__67SjRbcl8aQxAHS8HnDxYyfFpSH1r2Tm6YI-NYs/exec';
-let clau='';try{clau=localStorage.getItem(K)||'';}catch(e){}if(!clau||!$||!navigator.locks)return;
-const api=async o=>(await fetch(URL_PS,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({k:clau},o))})).json();
-const post=(u,d)=>new Promise((ok,ko)=>$.ajax({global:false,url:u,type:'POST',data:d,success:ok,error:(x,t,e)=>ko(new Error('HTTP '+x.status+' '+(e||t)))}));
-const get=async u=>(await fetch(u,{credentials:'include'})).json();
-const net=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
-const clauPob=s=>net(s).split(' ').filter(w=>!['LA','EL','L','LES','LOS','LAS','ELS','DE','DEL','D','CASCO','URBANO'].includes(w)).sort().join(' ');
-const z=n=>String(n).padStart(2,'0'),co=x=>String(x).replace('.',',');
-async function token(){const t=await (await fetch('/Grabacion/Index',{credentials:'include'})).text(),m=t.match(/name="__RequestVerificationToken"[^>]*value="([^"]+)"/);if(!m||!t.includes('cliente-directo'))throw new Error('Atlas no té la sessió oberta');return m[1];}
-function model(r,d,pob,plz,tok,cola){const A=o=>Object.assign({Pais:{Iata:'ES',Nombre:'ESPAÑA'},Departamento:'',NIF:'',Contacto:'',Telefono:'',Movil:'',Email:'',Observaciones:''},o),h=new Date(),n=d.bultos,s=r.servei.split('-');
-return {Expedicion:{CodExp:'',Fecha:z(h.getDate())+'/'+z(h.getMonth()+1)+'/'+h.getFullYear(),Portes:'P',Bultos:n,Peso:co(d.kg),Volumen:co(d.vol||0),CodServicio:s[0],CodHorario:s[1],FEDEXTipoMoneda:'EUR',FEDEXTipoContenido:'NON_DOCUMENTS',FEDEXSeguroVoluntario:false,FEDEXEdt:false,PersonaContacto:'',CodPlazaOrg:909,CodPlazaDst:plz,DNINomb:0,AlbaranCliente:false,NoDevolucion:true,Retorno:0,
-Origen:A({Nombre:d.rnom,Calle:"AV VALLS D'ANDORRA 18",Localidad:"LA SEU D'URGELL",CodigoPostal:'25700',Telefono:d.rtel||'973354499'}),
-Destino:A({Codigo:'',Nombre:d.nom,Calle:d.adreca,Localidad:pob,CodigoPostal:d.cp,Contacto:d.contacte,Telefono:d.tel,Movil:/^(\+?34)?[67]/.test(d.tel)?d.tel:'',Email:d.email,Observaciones:d.obs}),
-Cliente:{CodPlaza:'909',Codigo:'3'},ClienteRed:{CodPlaza:'909',Codigo:'7115'},Referencias:[{Valor:r.id,Tipo:'C'}],DetalleBultos:Array.from({length:n},(_,i)=>({IDBulto:i+1,Peso:co(Math.round(d.kg/n*100)/100),X:0,Y:0,Z:0})),Mensajero:{Codigo:'',Plaza:0},CodRecogida:'',CodCola:cola},__RequestVerificationToken:tok};}
-const llista=v=>(v.lista||[]).map(x=>x.Descripcion).join('; ');
-async function prepara(r,cola){const d=JSON.parse(r.dades),L=((await get('/Grabacion/HelpLocalidadesCP?codpais=34&search='+encodeURIComponent(d.cp)))||[]).map(String).filter(x=>x.startsWith(d.cp)).map(x=>x.slice(x.indexOf(' - ')+3).trim());
-if(!L.length)throw new Error('Atlas no reconeix el codi postal '+d.cp);
-const p=clauPob(d.pob),c=L.filter(x=>clauPob(x)===p),c2=c.length?c:L.filter(x=>{const q=clauPob(x);return p&&(q.includes(p)||p.includes(q));}),pob=c2.length===1?c2[0]:L.length===1?L[0]:c.length?c[0]:'';if(!pob)throw new Error('POBLACIO|'+L.slice(0,25).join('|'));
-const plz=await get('/Grabacion/GetPlazaCanalizaCP?cp='+d.cp+'&pais=ES');if(!plz)throw new Error('Atlas no troba la plaça del codi postal '+d.cp);
-const tok=await token(),m=model(r,d,pob,plz,tok,cola),v=await post('/Grabacion/Validar',m);if(v.errores>0||v.result===-666)throw new Error(llista(v)||'Atlas no accepta les dades');return {m,avis:llista(v)};}
-// Al Pickup no hi ha l'impressor d'Atlas: es demana el PDF de l'etiqueta (Miraenvios) i l'imprimeix la web del Pickup.
-async function etiqueta(exp){let x='';for(let i=0;i<4;i++){if(i)await new Promise(r=>setTimeout(r,3000));const d=await post('/ShippingFinder/PrintLabelPDF',{__RequestVerificationToken:await token(),Shippings:[{SquareId:909,ShippingId:exp,CodBar:String(exp)}]});if(d&&d.Data&&d.Data[0]){const r=await api({a:'glse',exp:String(exp),pdf:d.Data[0]});if(r&&r.ok)return;x=(r&&r.error)||'la web no l\'ha acceptada';}else x=(d&&d.Message)||'Atlas no dona el PDF';}throw new Error(x);}
-async function grava(r){let P;try{P=await prepara(r,0);}catch(e){await api({a:'glsd',id:r.id,estat:'error',nota:e.message||String(e)});return;}
-let g;try{g=await post('/Grabacion/Grabar',P.m);}catch(e){await api({a:'glsd',id:r.id,estat:'gravant',nota:'Atlas no ha confirmat: '+(e.message||e)});return;}
-if(g&&+g.codexp>0&&!(g.errores>0)){await api({a:'glsd',id:r.id,estat:'gravat',exp:String(g.codexp),nota:P.avis});try{await etiqueta(g.codexp);}catch(e){S.err='Etiqueta '+g.codexp+': '+(e.message||e);}}
-else if(g&&g.errores>0)await api({a:'glsd',id:r.id,estat:'error',nota:llista(g)||'Atlas ha donat error'});
-else await api({a:'glsd',id:r.id,estat:'gravant',nota:'Resposta d\'Atlas sense número: '+JSON.stringify(g||'').slice(0,200)});}
-let ocupat=false,ses=0;
-async function volta(){if(ocupat)return;const h=new Date(),n=h.getHours();if(h.getDay()===0||n<8||n>=20)return;ocupat=true;try{if(Date.now()-ses>24e4){await token();ses=Date.now();S.err='';}const r=await api({a:'glsn',v:13});S.ult=Date.now();if(r&&r.ok&&r.env)await grava(r.env);else if(r&&r.ok&&r.etq)await etiqueta(r.etq);}catch(e){S.err=String(e.message||e);if(/sessi/.test(S.err))ses=0;}ocupat=false;}
-const S=window.GRAVAGLS={v:'1.3',prepara,volta,ult:0,err:''};
-navigator.locks.request('gravagls909',()=>new Promise(()=>{S.actiu=true;let w=null;try{w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(1),6000)'])));w.onmessage=volta;}catch(e){setInterval(volta,6000);}volta();}));
-};
-GRAVAGLS909();
