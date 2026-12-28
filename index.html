@@ -1212,7 +1212,7 @@ footer a:hover { opacity: 1; }
 
       <!-- STEP 1: Email -->
       <div class="form-step active" id="step1">
-        <input type="text" id="web_hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+        <input type="text" id="web_hp" name="pk_hp_7" tabindex="-1" autocomplete="new-password" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
         <h3 id="st1h">Comencem!</h3>
         <p class="step-desc" id="st1d">Podràs concentrar tots els teus enviaments en un sol punt i recollir-los quan et vagi bé.</p>
         <div class="field" id="emailField">
@@ -1579,19 +1579,25 @@ async function submitForm() {
   if (!validateStep(4)) return;
   const btn = document.getElementById('submitBtn');
   btn.disabled = true;
+  regBtnText = btn.textContent;
   btn.textContent = 'Enviant...';
   document.getElementById('formErrorMsg').style.display = 'none';
 
   // Antibots: camp trampa invisible i temps mínim d'emplenat
   const hpEl = document.getElementById('web_hp');
-  if ((hpEl && hpEl.value) || (Date.now() - (window.__t0 || 0)) < 5000) { showSuccess(); return; }
+  // (si salta, mai es diu «correcte»: es neteja el camp i es demana tornar a clicar)
+  if ((hpEl && hpEl.value) || (Date.now() - (window.__t0 || 0)) < 5000) {
+    if (hpEl) hpEl.value = '';
+    registreError(REG_ERR[lang] ? REG_ERR[lang][0] : REG_ERR.es[0]);
+    return;
+  }
 
   const data = {
     timestamp: new Date().toLocaleString('ca-ES'),
     email:        document.getElementById('email').value.trim(),
     nom:          document.getElementById('nom').value.trim(),
     cognoms:      document.getElementById('cognoms').value.trim(),
-    telefon:      document.getElementById('telefon').value.trim(),
+    telefon:      document.getElementById('telefon').value.replace(/\D/g, '').replace(/^00/, ''), // només xifres: «+376 6...» al full donava #ERROR!
     dni:          document.getElementById('dni').value.trim(),
     empresa:      document.getElementById('empresa').value.trim(),
     adreca:       document.getElementById('adreca').value.trim(),
@@ -1605,21 +1611,41 @@ async function submitForm() {
     facturacioConsent: document.getElementById('regFacturacioConsent').checked ? 'Sí' : 'No',
   };
 
+  // Només es diu «correcte» si el servidor confirma que ha desat el registre
+  const ctl = new AbortController();
+  const tmr = setTimeout(() => ctl.abort(), 30000);
   try {
     const res = await fetch(SCRIPT_URL, {
       method: 'POST',
-      mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(data)
+      body: JSON.stringify(data),
+      signal: ctl.signal
     });
-    // no-cors always returns opaque — assume success
+    const out = await res.json();
+    if (!out || out.status !== 'ok') throw new Error('no desat');
     showSuccess();
   } catch (err) {
-    document.getElementById('formErrorMsg').textContent = 'Error en enviar. Torna-ho a intentar o contacta\'ns directament.';
-    document.getElementById('formErrorMsg').style.display = 'block';
-    btn.disabled = false;
-    btn.textContent = 'Registra\'m ✓';
+    registreError(REG_ERR[lang] ? REG_ERR[lang][1] : REG_ERR.es[1]);
+  } finally {
+    clearTimeout(tmr);
   }
+}
+
+const REG_ERR = {
+  ca: ['Encara no s\'ha enviat. Torna a clicar «Registra\'m» per confirmar-ho.', 'No hem pogut confirmar el teu registre. Torna-ho a provar o escriu-nos per WhatsApp al +34 699 958 728.'],
+  es: ['Todavía no se ha enviado. Pulsa otra vez el botón de registro para confirmarlo.', 'No hemos podido confirmar tu registro. Inténtalo de nuevo o escríbenos por WhatsApp al +34 699 958 728.'],
+  en: ['Not sent yet. Please press the register button again to confirm.', 'We could not confirm your registration. Please try again or message us on WhatsApp at +34 699 958 728.'],
+  fr: ['Pas encore envoyé. Appuyez à nouveau sur le bouton d\'inscription pour confirmer.', 'Nous n\'avons pas pu confirmer votre inscription. Réessayez ou écrivez-nous sur WhatsApp au +34 699 958 728.'],
+  ru: ['Ещё не отправлено. Нажмите кнопку регистрации ещё раз для подтверждения.', 'Не удалось подтвердить регистрацию. Попробуйте ещё раз или напишите нам в WhatsApp: +34 699 958 728.']
+};
+let regBtnText = '';
+function registreError(text) {
+  const btn = document.getElementById('submitBtn'), m = document.getElementById('formErrorMsg');
+  btn.disabled = false;
+  btn.textContent = regBtnText || 'Registra\'m ✓';
+  m.textContent = text;
+  m.style.display = 'block';
+  m.scrollIntoView({ block: 'center' });
 }
 
 /* ─── Modal: Activar facturació (clients existents) ─── */
