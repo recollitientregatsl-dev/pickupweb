@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gravador GLS 909
 // @namespace    recollit-entregat-909
-// @version      1.11
+// @version      1.12
 // @description  PC del Pickup i de la recepcio de la nau: grava a Atlas els enviaments GLS fets a la pestanya Enviar GLS de la web i n'imprimeix l'etiqueta. Cada 30 min envia a la web l'estoc de la nau i els GLS del ParcelShop. Cal tenir una pestanya d'Atlas oberta i amb la sessio iniciada
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
@@ -17,6 +17,7 @@
 // 1.7 (23/12/2026): enviaments a la UE amb EuroBusiness Parcel (74-3). La web posa d.pais (FR), d.paisA (nom a Atlas) i d.cp amb el país al davant (FR-75001): un gravador antic no el reconeix i no el grava malament.
 // 1.8 (23/12/2026): pes i mides de cada bulto (d.det: p kg, x llarg, y ample, z alt en cm). Abans Atlas rebia les mides a zero.
 // 1.11 (28/12/2026): reemborsament (d.rcob: import que cobra el repartidor). La web marca el codi postal amb R- perquè un gravador antic no el gravi sense l'import.
+// 1.12 (28/12/2026): devolucions demanades des de l'inventari de la nau (servei DEV: crea la devolució com la Pistola TXT i n'imprimeix l'etiqueta) i estat dels reemborsaments (servei EST: només llegeix).
 // Només funciona al PC que té la clau desada (localStorage PS909_CLAU) i en una sola pestanya alhora. Un enviament agafat no es repeteix mai sol.
 const GRAVAGLS909=function(){
 if(window.GRAVAGLS)return;const $=window.jQuery,K='PS909_CLAU',URL_PS='https://script.google.com/macros/s/AKfycbyiKaK7NFLJ6LZmVSshBMeM9Y__67SjRbcl8aQxAHS8HnDxYyfFpSH1r2Tm6YI-NYs/exec';
@@ -54,7 +55,34 @@ if(r.client)j=await post('/Shipping/PrintDeliveryNote',{shippings:[x],cola:r.alb
 else j=await post('/ShippingFinder/PrintCountedAmount',{shippings:[Object.assign(x,{CodServicio:sv,Service:sv,CustomerId:3,Due:0,CashOnDelivery:+(JSON.parse(r.dades||'{}').rcob||0)})],CodCola:r.alb,Amount:+r.preu,__RequestVerificationToken:await token()});
 if(!j||j.Result!=='OK')throw new Error((j&&j.Message)||'Atlas no l\'ha acceptat');}
 const paper=async(exp,r)=>{if(r.alb)try{await albara(exp,r);}catch(e){S.err='Albarà '+exp+': '+(e.message||e);await api({a:'glsd',estat:'alberr',exp:String(exp),nota:e.message||String(e)});}};
-async function grava(r){let P;try{P=await prepara(r,+r.cola||0);}catch(e){await api({a:'glsd',id:r.id,estat:'error',nota:e.message||String(e)});return;}
+// ---- 1.12: devolucions i estat dels reemborsaments
+const espera=t=>new Promise(r=>setTimeout(r,t));
+async function seguiment(e){const r=await fetch('/ShippingFinder/GetTrackingLog/?CodExp='+encodeURIComponent(e)+'&CodPlaza=909',{credentials:'include'}),j=await r.json(),d=j&&j.Data;if(!Array.isArray(d)||!d.length)throw new Error('Atlas no dona el seguiment de '+e);return d.slice().sort((a,b)=>+String(a.fecha).replace(/\D/g,'')-+String(b.fecha).replace(/\D/g,''));}
+// Atlas ho escriu així: EN DEVOLUCION - DEV. CON EXP.: 909-1404967358
+const numDev=L=>{let n='';L.forEach(v=>{const m=/DEV\.?\s*CON\s*EXP\.?\s*:?\s*\d+-(\d{6,14})/i.exec(String(v.evento||''));if(m)n=m[1];});return n;};
+// Últim estat de l'enviament. El 90 (tancat) no compta: mana el que hi havia abans.
+const ultEst=L=>{const E=L.filter(v=>v.tipo==='ESTADO'&&v.codigo!=null&&+v.codigo!==90);return E.length?+E[E.length-1].codigo:null;};
+// E: entregat al destinatari (estat 7; deixat en un ParcelShop encara no ho és). R: retornat. C: en camí.
+const estReemb=L=>{const e=ultEst(L);return [10,12,15,23].includes(e)||numDev(L)?'R':e===7?'E':'C';};
+const DEVERR={'-1':'Atlas no troba l\'expedició','-2':'Atlas troba diverses expedicions amb aquest número','-3':'Atlas diu que ja està retornada','-5':'Atlas no autoritza la devolució'};
+async function devolucio(r){const fi=(estat,o)=>api(Object.assign({a:'glsd',id:r.id,estat},o));let e='',n='';
+// Abans de crear res: si ja té devolució, només s'imprimeix; si està entregat o al carrer, no es toca.
+try{e=String(JSON.parse(r.dades).dev||'');if(!/^\d{9,11}$/.test(e))throw new Error('Número d\'expedició no vàlid');if(!(+r.cola>0))throw new Error('Falta la impressora de la nau');
+const L=await seguiment(e);n=numDev(L);const u=ultEst(L);if(!n&&[7,10,12,22].includes(u))throw new Error('Atlas diu que ja està entregat o tancat: no es pot tornar');if(!n&&u===6)throw new Error('Atlas el té en repartiment: treu-lo de la fulla i torna-ho a provar');}
+catch(x){await fi('error',{nota:x.message||String(x)});return;}
+if(!n){let tok;try{tok=await token();}catch(x){await fi('error',{nota:x.message||String(x)});return;}
+let j=null,x='';try{j=await post('/Punteo/ProcesaDisparo',{__RequestVerificationToken:tok,stp:'stpCba_GrabaDevolucion',parametros:["@codigo='"+e+"'",'@FechaExpedicion =  null','@cola =  null'],codserie:0});if(typeof j==='string')j=JSON.parse(j);}catch(q){j=null;x=q.message||String(q);}
+const c=j&&j.resultado!=null?String(j.resultado):'';
+if(c&&c!=='0'&&c!=='-3'){await fi('error',{nota:DEVERR[c]||j.mensaje||'Atlas ha respost '+c});return;}
+// Creada, o sense resposta clara: el número surt al seguiment. No es repeteix mai sola.
+for(let i=0;i<6&&!n;i++){await espera(2500);try{n=numDev(await seguiment(e));}catch(q){}}
+if(!n){await fi('gravant',{nota:(c==='0'?'Devolució creada, però no en surt el número':c?DEVERR[c]+', però no en surt el número':'Atlas no ha confirmat la devolució'+(x?' ('+x+')':''))+'. Mira el seguiment abans de repetir-ho.'});return;}}
+let nota='';try{await imprimeix(n,+r.cola);}catch(x){nota='L\'etiqueta no ha sortit: torna-la a imprimir';S.err='Etiqueta devolució '+n+': '+(x.message||x);}
+await fi('gravat',{exp:n,nota});}
+async function estats(r){const F=[];let L=[];try{L=(JSON.parse(r.dades).est||[]).map(String).filter(x=>/^\d{6,14}$/.test(x)).slice(0,15);}catch(e){}
+for(const e of L)try{F.push(e+':'+estReemb(await seguiment(e)));}catch(q){}
+await api(F.length?{a:'glsd',id:r.id,estat:'gravat',nota:F.join(' ')}:{a:'glsd',id:r.id,estat:'error',nota:'Atlas no ha donat cap seguiment'});}
+async function grava(r){if(r.servei==='DEV')return devolucio(r);if(r.servei==='EST')return estats(r);let P;try{P=await prepara(r,+r.cola||0);}catch(e){await api({a:'glsd',id:r.id,estat:'error',nota:e.message||String(e)});return;}
 let g;try{g=await post('/Grabacion/Grabar',P.m);}catch(e){await api({a:'glsd',id:r.id,estat:'gravant',nota:'Atlas no ha confirmat: '+(e.message||e)});return;}
 if(g&&+g.codexp>0&&!(g.errores>0)){await api({a:'glsd',id:r.id,estat:'gravat',exp:String(g.codexp),nota:P.avis});if(r.cola)await paper(g.codexp,r);else try{await etiqueta(g.codexp);}catch(e){S.err='Etiqueta '+g.codexp+': '+(e.message||e);}}
 else if(g&&g.errores>0)await api({a:'glsd',id:r.id,estat:'error',nota:llista(g)||'Atlas ha donat error'});
@@ -63,8 +91,8 @@ else await api({a:'glsd',id:r.id,estat:'gravant',nota:'Resposta d\'Atlas sense n
 async function clients(){const M={},AB='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';const f=async q=>{const L=((await get('/Grabacion/HelpClientesDirectos?search='+encodeURIComponent(q)))||[]).filter(x=>+x.CodPlaza===909);L.forEach(x=>{M[x.CodCli]=String(x.Nombre||'').replace(/\s+/g,' ').trim();});if(L.length>=200&&q.length<2)for(const c of AB)await f(q+c);};
 await f('');const l=Object.entries(M).filter(x=>x[1]);if(l.length<50)throw new Error('Llista de clients massa curta');const r=await api({a:'glsc',l});if(!r||!r.ok)throw new Error((r&&r.error)||'clients');return l.length;}
 let ocupat=false,ses=0;
-async function volta(){if(ocupat)return;const h=new Date(),n=h.getHours();if(h.getDay()===0||n<8||n>=20)return;ocupat=true;try{if(Date.now()-ses>24e4){await token();ses=Date.now();S.err='';}const r=await api({a:'glsn',v:18});S.ult=Date.now();if(r&&r.ok&&r.env)await grava(r.env);else if(r&&r.ok&&r.etq){if(r.nomesAlb)await paper(r.etq,r);else if(r.cola)await imprimeix(r.etq,r.cola);else await etiqueta(r.etq);}else if(r&&r.ok&&r.cli)await clients();}catch(e){S.err=String(e.message||e);if(/sessi/.test(S.err))ses=0;}ocupat=false;}
-const S=window.GRAVAGLS={v:'1.11',prepara,clients,volta,ult:0,err:''};
+async function volta(){if(ocupat)return;const h=new Date(),n=h.getHours();if(h.getDay()===0||h.getDay()===6||n<8||n>=20)return;ocupat=true;try{if(Date.now()-ses>24e4){await token();ses=Date.now();S.err='';}const r=await api({a:'glsn',v:19});S.ult=Date.now();if(r&&r.ok&&r.env)await grava(r.env);else if(r&&r.ok&&r.etq){if(r.nomesAlb)await paper(r.etq,r);else if(r.cola)await imprimeix(r.etq,r.cola);else await etiqueta(r.etq);}else if(r&&r.ok&&r.cli)await clients();}catch(e){S.err=String(e.message||e);if(/sessi/.test(S.err))ses=0;}ocupat=false;}
+const S=window.GRAVAGLS={v:'1.12',prepara,clients,volta,seguiment,numDev,estReemb,ult:0,err:''};
 navigator.locks.request('gravagls909',()=>new Promise(()=>{S.actiu=true;let w=null;try{w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(1),6000)'])));w.onmessage=volta;}catch(e){setInterval(volta,6000);}volta();}));
 };
 GRAVAGLS909();
