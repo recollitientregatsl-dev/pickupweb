@@ -1249,9 +1249,8 @@ footer a:hover { opacity: 1; }
             <div class="field-error" id="telefonErr">Camp obligatori</div>
           </div>
           <div class="field" id="dniField">
-            <label for="dni">DNI / NIE / NIF <span class="req">*</span></label>
+            <label for="dni">DNI / NIE / NIF (opcional)</label>
             <input type="text" id="dni" name="dni" placeholder="12345678A" autocomplete="off" />
-            <div class="field-error" id="dniErr">Camp obligatori</div>
           </div>
         </div>
         <div class="field">
@@ -1476,7 +1475,7 @@ function validateStep(n) {
     else f.classList.remove('has-error');
   }
   if (n === 2) {
-    [['nom','nomField'],['cognoms','cognomsField'],['telefon','telefonField'],['dni','dniField']].forEach(([id,fid]) => {
+    [['nom','nomField'],['cognoms','cognomsField'],['telefon','telefonField']].forEach(([id,fid]) => {
       const v = document.getElementById(id).value.trim();
       const f = document.getElementById(fid);
       if (!v) { f.classList.add('has-error'); ok = false; }
