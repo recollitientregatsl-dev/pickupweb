@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reembolsos 909
 // @namespace    recollit-entregat-909
-// @version      1.0.12
+// @version      1.0.13
 // @description  Control de reembolsos per repartidor a Control de Entregas: cada hora (9-20 h) suma els reembolsos i ports deguts dels enviaments entregats de les fulles R (Atlas) i els compara amb el que s'ha anotat a la Caixa Registradora NAU GLS (REEMBOLSOS de cada REPARTIDOR). Només llegeix: no toca cap fulla ni la caixa. Agència 909.
 // @match        https://atlas.gls-spain.es/delivery/*
 // @match        https://atlas.gls-spain.es/Delivery/*
@@ -127,9 +127,9 @@
     if (!passat) return detall(sheet);
     const dia = keyD(new Date());
     let c = null; try { c = JSON.parse(GM_getValue('cacheFulles', 'null')); } catch (e) { }
-    if (!c || c.dia !== dia) c = { dia, f: {} };
+    if (!c || c.dia !== dia || c.v !== 2) c = { dia, v: 2, f: {} };
     if (c.f[sheet]) return c.f[sheet];
-    const rows = (await detall(sheet)).map(x => ({ Refund: x.Refund, Due: x.Due, CodEstado: x.CodEstado, CodExp: x.CodExp }));
+    const rows = (await detall(sheet)).map(x => ({ Refund: x.Refund, Due: x.Due, CodEstado: x.CodEstado, CodExp: x.CodExp, Barcode: x.Barcode }));
     c.f[sheet] = rows; GM_setValue('cacheFulles', JSON.stringify(c));
     return rows;
   }
@@ -157,10 +157,13 @@
 
   async function pagamentsCaixa(ini) {
     const [fCx, fRg] = await llegirCaixa();
-    const vist = new Set(), out = [];
+    const vist = new Set(), out = [], taulell = [];
     const afegeix = (numMov, fecha, esc, exp, desc, imp) => {
       if (!/REEMBO|PORTS?\s*DEGUT/i.test(desc)) return;
-      if (/^\s*\d{8,}\s*$/.test(esc)) return;                // escaneig d'un enviament: no és un repartidor
+      if (/^\s*\d{8,}\s*$/.test(esc)) {                      // escaneig d'un enviament: l'ha pagat el client al taulell
+        const dt = parseD(fecha); if (dt && dt >= ini) taulell.push(String(esc).trim());
+        return;
+      }
       const r = reRep(esc + ' ' + exp); if (!r) return;
       const d = parseD(fecha); if (!d || d < ini) return;
       const k = numMov || (fecha + esc + imp); if (vist.has(k)) return; vist.add(k);
@@ -168,6 +171,7 @@
     };
     fCx.forEach(f => afegeix(f[0], f[1], f[2], f[3], f[4], f[6]));          // B..H
     fRg.forEach(f => { if (parseD(f[1])) afegeix(f[3], f[4] || f[1], f[5], f[6], f[7], f[9]); }); // A..K
+    out.taulell = taulell;
     return out;
   }
 
@@ -182,15 +186,28 @@
     const reps = {}, ant = {};
     const R = n => (reps[n] = reps[n] || { r: n, cobrat: 0, pendent: 0, pagat: 0, dies: {}, exps: [], pags: [] });
     const A = n => (ant[n] = ant[n] || { cobrat: 0, pagat: 0, dies: {}, exps: [] });
-    for (const s of llista) {
-      if (!(s.Refund > 0 || s.Due > 0)) continue;
+    let pags = [], caixaErr = '';
+    try { pags = await pagamentsCaixa(ambAnt ? iniAnt : ini); }
+    catch (e) { caixaErr = e.message; }   // sense Caixa: es mostra igualment el cobrat d'Atlas
+    const taulell = pags.taulell || [];
+    const alTaulell = x => taulell.some(t => t === String(x.CodExp) || (String(x.Barcode || '').length >= 10 && t.indexOf(String(x.Barcode)) === 0));
+    // Atlas dona l'estat ACTUAL de l'enviament a totes les fulles on ha sortit: només compta l'última (qui l'ha entregat de debò)
+    const amb = llista.filter(s => s.Refund > 0 || s.Due > 0), files = {}, ultima = {};
+    const ordre = s => +String(s.DateList).match(/\d+/)[0];
+    amb.sort((a, b) => ordre(a) - ordre(b) || (+a.SheetCode - +b.SheetCode));
+    for (const s of amb) {
+      files[s.SheetCode] = await detallCache(s.SheetCode, keyD(new Date(ordre(s))) < keyD(avui));
+      files[s.SheetCode].forEach(x => { ultima[x.CodExp] = s.SheetCode; });
+    }
+    for (const s of amb) {
       const dl = new Date(+String(s.DateList).match(/\d+/)[0]);
       const dia = fmtD(dl);
       const previ = keyD(dl) < keyD(ini);
-      const rows = await detallCache(s.SheetCode, keyD(dl) < keyD(avui));
+      const rows = files[s.SheetCode];
       rows.forEach(x => {
         const reemb = +x.Refund || 0, deg = +x.Due || 0, imp = reemb + deg;   // ports deguts = com un reembors
         if (!(imp > 0)) return;
+        if (ultima[x.CodExp] !== s.SheetCode || alTaulell(x)) return;
         if (previ) {   // dies anteriors: només per saber si queda res sense liquidar
           if (+x.CodEstado !== 7) return;
           const a = A(+s.DealerCode);
@@ -208,9 +225,6 @@
         }
       });
     }
-    let pags = [], caixaErr = '';
-    try { pags = await pagamentsCaixa(ambAnt ? iniAnt : ini); }
-    catch (e) { caixaErr = e.message; }   // sense Caixa: es mostra igualment el cobrat d'Atlas
     pags.forEach(p => {
       const dia = fmtD(p.d);
       if (keyD(p.d) < keyD(ini)) { const a = A(p.r); a.pagat += p.imp; a.dies[dia] = a.dies[dia] || { cobrat: 0, pagat: 0 }; a.dies[dia].pagat += p.imp; return; }
