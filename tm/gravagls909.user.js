@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gravador GLS 909
 // @namespace    recollit-entregat-909
-// @version      1.12
+// @version      1.13
 // @description  PC del Pickup i de la recepcio de la nau: grava a Atlas els enviaments GLS fets a la pestanya Enviar GLS de la web i n'imprimeix l'etiqueta. Cada 30 min envia a la web l'estoc de la nau i els GLS del ParcelShop. Cal tenir una pestanya d'Atlas oberta i amb la sessio iniciada
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
@@ -71,7 +71,7 @@ try{e=String(JSON.parse(r.dades).dev||'');if(!/^\d{9,11}$/.test(e))throw new Err
 const L=await seguiment(e);n=numDev(L);const u=ultEst(L);if(!n&&[7,10,12,22].includes(u))throw new Error('Atlas diu que ja està entregat o tancat: no es pot tornar');if(!n&&u===6)throw new Error('Atlas el té en repartiment: treu-lo de la fulla i torna-ho a provar');}
 catch(x){await fi('error',{nota:x.message||String(x)});return;}
 if(!n){let tok;try{tok=await token();}catch(x){await fi('error',{nota:x.message||String(x)});return;}
-let j=null,x='';try{j=await post('/Punteo/ProcesaDisparo',{__RequestVerificationToken:tok,stp:'stpCba_GrabaDevolucion',parametros:["@codigo='"+e+"'",'@FechaExpedicion =  null','@cola =  null'],codserie:0});if(typeof j==='string')j=JSON.parse(j);}catch(q){j=null;x=q.message||String(q);}
+let j=null,x='';try{j=await post('/Punteo/ProcesaDisparo',{__RequestVerificationToken:tok,stp:'stpCba_GrabaDevolucion',parametros:["@codigo='"+e+"'","@lector = '0'",'@FechaExpedicion =  null','@cola =  null'],codserie:0});if(typeof j==='string')j=JSON.parse(j);}catch(q){j=null;x=q.message||String(q);}
 const c=j&&j.resultado!=null?String(j.resultado):'';
 if(c&&c!=='0'&&c!=='-3'){await fi('error',{nota:DEVERR[c]||j.mensaje||'Atlas ha respost '+c});return;}
 // Creada, o sense resposta clara: el número surt al seguiment. No es repeteix mai sola.
@@ -92,7 +92,7 @@ async function clients(){const M={},AB='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';co
 await f('');const l=Object.entries(M).filter(x=>x[1]);if(l.length<50)throw new Error('Llista de clients massa curta');const r=await api({a:'glsc',l});if(!r||!r.ok)throw new Error((r&&r.error)||'clients');return l.length;}
 let ocupat=false,ses=0;
 async function volta(){if(ocupat)return;const h=new Date(),n=h.getHours();if(h.getDay()===0||h.getDay()===6||n<8||n>=20)return;ocupat=true;try{if(Date.now()-ses>24e4){await token();ses=Date.now();S.err='';}const r=await api({a:'glsn',v:19});S.ult=Date.now();if(r&&r.ok&&r.env)await grava(r.env);else if(r&&r.ok&&r.etq){if(r.nomesAlb)await paper(r.etq,r);else if(r.cola)await imprimeix(r.etq,r.cola);else await etiqueta(r.etq);}else if(r&&r.ok&&r.cli)await clients();}catch(e){S.err=String(e.message||e);if(/sessi/.test(S.err))ses=0;}ocupat=false;}
-const S=window.GRAVAGLS={v:'1.12',prepara,clients,volta,seguiment,numDev,estReemb,ult:0,err:''};
+const S=window.GRAVAGLS={v:'1.13',prepara,clients,volta,seguiment,numDev,estReemb,ult:0,err:''};
 navigator.locks.request('gravagls909',()=>new Promise(()=>{S.actiu=true;let w=null;try{w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(1),6000)'])));w.onmessage=volta;}catch(e){setInterval(volta,6000);}volta();}));
 };
 GRAVAGLS909();
