@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gravador GLS 909
 // @namespace    recollit-entregat-909
-// @version      1.13
+// @version      1.15
 // @description  PC del Pickup i de la recepcio de la nau: grava a Atlas els enviaments GLS fets a la pestanya Enviar GLS de la web i n'imprimeix l'etiqueta. Cada 30 min envia a la web l'estoc de la nau i els GLS del ParcelShop. Cal tenir una pestanya d'Atlas oberta i amb la sessio iniciada
 // @match        https://atlas.gls-spain.es/*
 // @grant        none
@@ -23,7 +23,7 @@ const GRAVAGLS909=function(){
 if(window.GRAVAGLS)return;const $=window.jQuery,K='PS909_CLAU',URL_PS='https://script.google.com/macros/s/AKfycbyiKaK7NFLJ6LZmVSshBMeM9Y__67SjRbcl8aQxAHS8HnDxYyfFpSH1r2Tm6YI-NYs/exec';
 let clau='';try{clau=localStorage.getItem(K)||'';}catch(e){}if(!clau||!$||!navigator.locks)return;
 const api=async o=>(await fetch(URL_PS,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({k:clau},o))})).json();
-const post=(u,d)=>new Promise((ok,ko)=>$.ajax({global:false,url:u,type:'POST',data:d,success:ok,error:(x,t,e)=>ko(new Error('HTTP '+x.status+' '+(e||t)))}));
+const post=(u,d)=>new Promise((ok,ko)=>$.ajax({global:false,url:u,type:'POST',data:d,success:ok,error:(x,t,e)=>ko(Object.assign(new Error('HTTP '+x.status+' '+(e||t)),{cos:String(x.responseText||'')}))}));
 const get=async u=>(await fetch(u,{credentials:'include'})).json();
 const net=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
 const clauPob=s=>net(s).split(' ').filter(w=>!['LA','EL','L','LES','LOS','LAS','ELS','DE','DEL','D','CASCO','URBANO'].includes(w)).sort().join(' ');
@@ -65,13 +65,15 @@ const ultEst=L=>{const E=L.filter(v=>v.tipo==='ESTADO'&&v.codigo!=null&&+v.codig
 // E: entregat al destinatari (estat 7; deixat en un ParcelShop encara no ho és). R: retornat. C: en camí.
 const estReemb=L=>{const e=ultEst(L);return [10,12,15,23].includes(e)||numDev(L)?'R':e===7?'E':'C';};
 const DEVERR={'-1':'Atlas no troba l\'expedició','-2':'Atlas troba diverses expedicions amb aquest número','-3':'Atlas diu que ja està retornada','-5':'Atlas no autoritza la devolució'};
+const desaErr=(e,q)=>{try{const L=JSON.parse(localStorage.getItem('PS909_DEVERR')||'[]');L.unshift({quan:new Date().toISOString(),exp:e,error:q.message||String(q),text:String(q.cos||'').replace(/<(style|script)[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,3000)});localStorage.setItem('PS909_DEVERR',JSON.stringify(L.slice(0,10)));}catch(z){}};
+const qui=()=>{let i='',n='';try{i=localStorage.getItem('PS909_ID')||'';if(!i){i='PC-'+Math.random().toString(36).slice(2,6);localStorage.setItem('PS909_ID',i);}n=localStorage.getItem('PS909_PC')||'';}catch(e){}return {pc:i,nom:n};};
 async function devolucio(r){const fi=(estat,o)=>api(Object.assign({a:'glsd',id:r.id,estat},o));let e='',n='';
 // Abans de crear res: si ja té devolució, només s'imprimeix; si està entregat o al carrer, no es toca.
 try{e=String(JSON.parse(r.dades).dev||'');if(!/^\d{9,11}$/.test(e))throw new Error('Número d\'expedició no vàlid');if(!(+r.cola>0))throw new Error('Falta la impressora de la nau');
 const L=await seguiment(e);n=numDev(L);const u=ultEst(L);if(!n&&[7,10,12,22].includes(u))throw new Error('Atlas diu que ja està entregat o tancat: no es pot tornar');if(!n&&u===6)throw new Error('Atlas el té en repartiment: treu-lo de la fulla i torna-ho a provar');}
 catch(x){await fi('error',{nota:x.message||String(x)});return;}
 if(!n){let tok;try{tok=await token();}catch(x){await fi('error',{nota:x.message||String(x)});return;}
-let j=null,x='';try{j=await post('/Punteo/ProcesaDisparo',{__RequestVerificationToken:tok,stp:'stpCba_GrabaDevolucion',parametros:["@codigo='"+e+"'","@lector = '0'",'@FechaExpedicion =  null','@cola =  null'],codserie:0});if(typeof j==='string')j=JSON.parse(j);}catch(q){j=null;x=q.message||String(q);}
+let j=null,x='';try{j=await post('/Punteo/ProcesaDisparo',{__RequestVerificationToken:tok,stp:'stpCba_GrabaDevolucion',parametros:["@codigo='"+e+"'","@lector = '0'",'@FechaExpedicion =  null','@cola =  null'],codserie:0});if(typeof j==='string')j=JSON.parse(j);}catch(q){j=null;x=q.message||String(q);desaErr(e,q);}
 const c=j&&j.resultado!=null?String(j.resultado):'';
 if(c&&c!=='0'&&c!=='-3'){await fi('error',{nota:DEVERR[c]||j.mensaje||'Atlas ha respost '+c});return;}
 // Creada, o sense resposta clara: el número surt al seguiment. No es repeteix mai sola.
@@ -91,8 +93,8 @@ else await api({a:'glsd',id:r.id,estat:'gravant',nota:'Resposta d\'Atlas sense n
 async function clients(){const M={},AB='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';const f=async q=>{const L=((await get('/Grabacion/HelpClientesDirectos?search='+encodeURIComponent(q)))||[]).filter(x=>+x.CodPlaza===909);L.forEach(x=>{M[x.CodCli]=String(x.Nombre||'').replace(/\s+/g,' ').trim();});if(L.length>=200&&q.length<2)for(const c of AB)await f(q+c);};
 await f('');const l=Object.entries(M).filter(x=>x[1]);if(l.length<50)throw new Error('Llista de clients massa curta');const r=await api({a:'glsc',l});if(!r||!r.ok)throw new Error((r&&r.error)||'clients');return l.length;}
 let ocupat=false,ses=0;
-async function volta(){if(ocupat)return;const h=new Date(),n=h.getHours();if(h.getDay()===0||h.getDay()===6||n<8||n>=20)return;ocupat=true;try{if(Date.now()-ses>24e4){await token();ses=Date.now();S.err='';}const r=await api({a:'glsn',v:19});S.ult=Date.now();if(r&&r.ok&&r.env)await grava(r.env);else if(r&&r.ok&&r.etq){if(r.nomesAlb)await paper(r.etq,r);else if(r.cola)await imprimeix(r.etq,r.cola);else await etiqueta(r.etq);}else if(r&&r.ok&&r.cli)await clients();}catch(e){S.err=String(e.message||e);if(/sessi/.test(S.err))ses=0;}ocupat=false;}
-const S=window.GRAVAGLS={v:'1.13',prepara,clients,volta,seguiment,numDev,estReemb,ult:0,err:''};
+async function volta(){if(ocupat)return;const h=new Date(),n=h.getHours();if(h.getDay()===0||h.getDay()===6||n<8||n>=20)return;ocupat=true;try{if(Date.now()-ses>24e4){await token();ses=Date.now();S.err='';}const r=await api({a:'glsn',v:localStorage.getItem('PS909_DEV')==='1'?20:19,ver:S.v,...qui()});S.ult=Date.now();if(r&&r.ok&&r.env)await grava(r.env);else if(r&&r.ok&&r.etq){if(r.nomesAlb)await paper(r.etq,r);else if(r.cola)await imprimeix(r.etq,r.cola);else await etiqueta(r.etq);}else if(r&&r.ok&&r.cli)await clients();}catch(e){S.err=String(e.message||e);if(/sessi/.test(S.err))ses=0;}ocupat=false;}
+const S=window.GRAVAGLS={v:'1.15',prepara,clients,volta,seguiment,numDev,estReemb,ult:0,err:''};
 navigator.locks.request('gravagls909',()=>new Promise(()=>{S.actiu=true;let w=null;try{w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(1),6000)'])));w.onmessage=volta;}catch(e){setInterval(volta,6000);}volta();}));
 };
 GRAVAGLS909();
@@ -119,6 +121,8 @@ const j=await r.json();if(!j||!j.data||!Array.isArray(j.data.shippingInfoList))t
 function filesPS(G){return [...G.values()].filter(x=>/RECOLLIT I ENTREGAT/i.test(x.nombrePSDestino||'')).map(x=>[x.ShippingId,net(x.PostingName),net(x.Barcode),x.Packages||1,(net(x.SourceName)+(x.Reference?' · '+net(x.Reference):'')).slice(0,120),iso(ms(x.Date)).slice(0,10),EST[x.StatusId]||'estat '+x.StatusId]).sort((a,b)=>a[5]<b[5]?-1:1);}
 // ---- estoc de la nau: estats oberts (OB) i en devolucio (DEV) amb desti 909
 const OB=[1,3,6,8,9,11,13,14,18,51,91],DEV=[15,23];
+const PSN=x=>[22,25].includes(+x.StatusId)&&/AGENCIA COLABORADORA 909/i.test(x.nombrePSDestino||'');
+const recollit=b=>b.some(v=>v.tipo==='ENTREGA'&&!/NOMBRE:\s*PS\s*\d+/i.test(String(v.evento)));
 function zona(zn){const e=zn.match(/^Zona (\d+)$/),r=zn.match(/^(Rpt|Log) (\d+)/);
 if(e)return +e[1]>=700000?'Estanteria '+e[1].slice(0,2):e[1]==='2000'?'Fulla 2000':e[1]==='1000'?'Incidències 1000':e[1]==='999'?'Arribats 999':'Zona '+e[1];
 if(r)return r[2]==='10'?'Fulla 10 nau':r[1]==='Rpt'?'Repartidor '+r[2]+' (fulla anterior)':'Fulla '+r[2];return 'Sense zona';}
@@ -138,13 +142,14 @@ else if(ent&&anul>=ent&&u<ent){inf='D';mes('entregat amb POD anul·lat: decidir 
 else if(rps&&rps>u&&!DEV.includes(est)){const altre=ps&&!/AGENCIA COLABORADORA 909|RECOLLIT I ENTREGAT/i.test(ps);txt='recepcionat al ParcelShop '+ps+' el '+dm({fecha:rps});if(altre)txt+=': si és aquí, no hi hauria de ser';return {tip:altre?'':'PSR',txt:txt.slice(0,200),ult:iso(rps),inf:altre?'D':''};}
 else if(!un&&est===9&&/^(Estanteria|Fulla 2000)/.test(zl)){inf='D';mes('emmagatzemat sense incidència ni solució');}
 return {tip,txt:txt.slice(0,200),ult:u?iso(u):'',inf};}
-async function filesNau(G){const Q=[...G.values()].filter(x=>+x.PostingSquareId===909&&(OB.includes(+x.StatusId)||DEV.includes(+x.StatusId))),tot=Q.length,act=iso(Date.now()).replace('T',' '),F=[];let err=0,op=0,Z={};try{Z=JSON.parse(get(ZK)||'{}');}catch(e){}const Z2={};
+async function filesNau(G){const Q=[...G.values()].filter(x=>+x.PostingSquareId===909&&(OB.includes(+x.StatusId)||DEV.includes(+x.StatusId)||PSN(x))),tot=Q.length,act=iso(Date.now()).replace('T',' '),F=[];let err=0,op=0,Z={};try{Z=JSON.parse(get(ZK)||'{}');}catch(e){}const Z2={};
 const seg=async(k,x)=>{for(let i=0;;i++)try{const r=await lim('/ShippingFinder/'+k+'/?CodExp='+x.ShippingId+'&CodPlaza='+x.SourceSquareId,{credentials:'include'},25e3);return (await r.json()).Data||[];}catch(e){if(i)throw e;}};
 const w=async()=>{while(Q.length){const x=Q.shift(),st=+x.StatusId,c=Z[x.ShippingId];try{
 // la zona nomes es torna a demanar si l'estat ha canviat, si es al carrer o si fa mes de 4 h
 let zn=c&&c[0]===st&&st!==6&&Date.now()-c[2]<144e5?c[1]:'';if(!zn){op++;zn='?';const a=await seg('GetTrackingOP',x);for(let i=a.length-1;i>=0;i--){const q=String(a[i].evento||'').match(/\ba \[([^\]]+)\]/);if(q){zn=q[1].trim();break;}}Z2[x.ShippingId]=[st,zn,Date.now()];}else Z2[x.ShippingId]=c;
 if(/^Rpt /.test(zn)&&st===6)continue; // surt a repartiment ara mateix
-const zl=zona(zn),dv=DEV.includes(st),r=resum(await seg('GetTrackingLog',x),st,zl);
+const zl=zona(zn),dv=DEV.includes(st),lg=await seg('GetTrackingLog',x);if(PSN(x)&&recollit(lg))continue; // el client ja l'ha recollit
+const r=resum(lg,st,zl);
 F.push([x.ShippingId,net(x.PostingName),net(x.Reference),net(x.Barcode),x.Packages||1,net(x.SourceName).slice(0,60),iso(ms(x.Date)).slice(0,10),net(x.PostingCity),dv?'en devolució':'pendent',zl,r.tip,r.ult,r.txt,(+x.CashOnDelivery||0)+(+x.Due||0)||'','','',act,dv?'':r.inf]);}catch(e){err++;}}};
 await Promise.all([w(),w(),w()]);if(err>tot*.03)throw new Error('estoc nau: '+err+' de '+tot+' sense seguiment');set(ZK,JSON.stringify(Z2));return {F,tot,err,op};}
 async function llegeix(tok){const G=new Map(),P=new Map();for(let n=0;n<75;n+=3)(await cerca(tok,dd(n+2),dd(n))).forEach(x=>{G.set(x.ShippingId,x);if(n<42)P.set(x.ShippingId,x);});return {G,P};}
